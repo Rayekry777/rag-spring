@@ -1,7 +1,30 @@
 -- ================================================================
 -- rag-java 数据库初始化脚本
 -- 执行前确保已创建数据库：CREATE DATABASE rag-java;
+-- 警告：此脚本用于开发环境，每次执行都会删除并重建全部业务表。
 -- ================================================================
+
+-- ================================================================
+-- 0. 清理旧结构（开发环境全量重置）
+--
+-- 集中按依赖关系的逆序删除；CASCADE 可兼容后续增加的外键、视图等依赖对象。
+-- SERIAL/BIGSERIAL 创建的关联序列会随表一并删除，测试数据 ID 将从 1 重新开始。
+-- ================================================================
+DROP TABLE IF EXISTS
+    kb_eval_result,
+    kb_eval_dataset,
+    kb_answer_feedback,
+    kb_chat_message,
+    kb_chat_session,
+    kb_index_task,
+    kb_doc_chunk,
+    kb_document,
+    kb_permission,
+    kb_knowledge_base
+CASCADE;
+
+-- 兼容旧版触发器实现：表删除后触发器会自动删除，再清理遗留函数。
+DROP FUNCTION IF EXISTS update_chunk_tsv();
 
 -- 启用 PGVector 扩展（必须，向量存储依赖）
 CREATE EXTENSION IF NOT EXISTS vector;
@@ -77,7 +100,9 @@ CREATE TABLE kb_doc_chunk (
                               kb_id           BIGINT          NOT NULL,           -- 冗余存储，检索时避免 JOIN
                               chunk_index     INT             NOT NULL,           -- 在文档中的顺序（0-based）
                               content         TEXT            NOT NULL,           -- 分块原文
-                              content_tsv     TSVECTOR,                          -- 全文检索索引（自动维护）
+                              content_tsv     TSVECTOR GENERATED ALWAYS AS
+                                  (to_tsvector('simple'::regconfig, content)) STORED,
+                                                                                -- 全文检索向量（自动维护）
                               embedding       VECTOR(1024)    NOT NULL,           -- 向量（text-embedding-v3 是 1024 维）
                               page_num        INT,                               -- 来自文档第几页（PDF 专用）
                               section_title   VARCHAR(500),                      -- 所在章节标题（如果能识别）
@@ -87,7 +112,7 @@ CREATE TABLE kb_doc_chunk (
 );
 
 COMMENT ON TABLE kb_doc_chunk IS '文档分块表，每条记录是一个可检索的最小单元';
-COMMENT ON COLUMN kb_doc_chunk.content_tsv IS '全文检索向量，由触发器自动更新';
+COMMENT ON COLUMN kb_doc_chunk.content_tsv IS '全文检索向量，由存储生成列自动更新';
 COMMENT ON COLUMN kb_doc_chunk.doc_version IS '冗余版本号，重建索引后删除旧版本时使用';
 
 -- 向量检索索引（HNSW，适合高并发检索）
@@ -104,22 +129,9 @@ CREATE INDEX idx_chunk_content_tsv ON kb_doc_chunk USING GIN (content_tsv);
 CREATE INDEX idx_chunk_kb_id ON kb_doc_chunk(kb_id);
 CREATE INDEX idx_chunk_doc_id ON kb_doc_chunk(doc_id);
 
--- 触发器：自动维护全文检索向量
--- 简单版：用默认英文分词（中文效果一般，但不需要额外扩展）
--- 注意：中文全文检索效果不佳，主要靠向量检索；全文检索作为补充用于精确词搜索
-CREATE OR REPLACE FUNCTION update_chunk_tsv()
-RETURNS TRIGGER AS $$
-BEGIN
-    NEW.content_tsv := to_tsvector('simple', NEW.content);
-RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER trigger_chunk_tsv
-    BEFORE INSERT OR UPDATE OF content
-                     ON kb_doc_chunk
-                         FOR EACH ROW
-                         EXECUTE FUNCTION update_chunk_tsv();
+-- 使用生成列而不是 PL/pgSQL 触发器，避免 Spring SQL 初始化器
+-- 将函数体中的分号误判为脚本语句分隔符。
+-- simple 分词对中文效果一般；全文检索仅用于精确词补充，主要召回仍依赖向量检索。
 
 -- ================================================================
 -- 5. 索引任务表（异步索引状态管理）

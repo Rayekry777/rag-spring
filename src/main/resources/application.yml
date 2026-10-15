@@ -1,10 +1,15 @@
 spring:
   application:
     name: rag-java
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/schema.sql
+      data-locations: classpath:db/data.sql
 
   # ========== 数据库 ==========
   datasource:
-    url: jdbc:postgresql://192.168.126.200:5432/rag-java
+    url: jdbc:postgresql://192.168.126.132:5432/rag-java
     username: ${DB_USERNAME:rag-java}
     password: ${DB_PASSWORD:123456}
     driver-class-name: org.postgresql.Driver
@@ -25,7 +30,7 @@ spring:
   # ========== Redis ==========
   data:
     redis:
-      host: ${REDIS_HOST:192.168.126.200}
+      host: ${REDIS_HOST:192.168.126.132}
       port: 6379
       password: ${REDIS_PASSWORD:}
       lettuce:
