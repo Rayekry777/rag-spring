@@ -48,7 +48,8 @@ public class EmbeddingService {
     @Value("${rag.cache.embedding-ttl:7d}")
     private Duration embeddingTtl;
 
-    private static final int BATCH_SIZE = 20;
+    // DashScope text-embedding-v3 单次最多 10 条
+    private static final int BATCH_SIZE = 10;
 
     /**
      * 批量向量化，带 Redis 缓存。
@@ -140,7 +141,7 @@ public class EmbeddingService {
 
             // 统计 Token 消耗（用于成本监控）
             if (response.getMetadata() != null && response.getMetadata().getUsage() != null) {
-                long tokens = response.getMetadata().getUsage().getTotalTokens();
+                int tokens = response.getMetadata().getUsage().getTotalTokens();
                 totalTokens += tokens;
 
                 // 每个成功响应立即记账。即使后续批次失败并触发重试，

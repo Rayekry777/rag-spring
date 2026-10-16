@@ -78,10 +78,11 @@ public class PdfParser implements DocumentParser {
         }
     }
 
-    /** 清理 PDF 解析出的文本：去除多余空白、修复换行 */
+    /** 清理 PDF 解析出的文本：去除多余空白、修复换行、去掉 NUL 等非法控制字符 */
     private String cleanText(String raw) {
         if (raw == null) return "";
         return raw
+                .replace("\0", "")                                  // PostgreSQL TEXT 列不允许 NUL 字节
                 .replaceAll("\\r\\n", "\n")
                 .replaceAll("\\r", "\n")
                 .replaceAll("[ \\t]+", " ")          // 多个空格合并
