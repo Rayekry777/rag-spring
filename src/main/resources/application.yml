@@ -1,4 +1,6 @@
 spring:
+  profiles:
+    active: dev
   application:
     name: rag-java
   sql:
@@ -62,7 +64,7 @@ spring:
       api-key: ${DASHSCOPE_API_KEY}
       chat:
         options:
-          model: qwen-plus
+          model: deepseek-v4.1-flash
           temperature: 0.1      # RAG 场景用低温，减少幻觉
           max-tokens: 2048
       embedding:
