@@ -8,6 +8,11 @@ spring:
       mode: always
       schema-locations: classpath:db/schema.sql
       data-locations: classpath:db/data.sql
+  cache:
+    type: redis
+    redis:
+      time-to-live: 600000    # 10 分钟
+      cache-null-values: false
 
   # ========== 数据库 ==========
   datasource:
