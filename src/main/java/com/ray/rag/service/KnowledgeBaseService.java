@@ -1,6 +1,6 @@
 package com.ray.rag.service;
 
-import com.ray.rag.dto.KnowledgeBaseCreateRequest;
+import com.ray.rag.dto.KnowledgeBaseCreateDTO;
 import com.ray.rag.entity.*;
 import com.ray.rag.repository.*;
 import com.ray.rag.security.UserContext;
@@ -26,7 +26,7 @@ public class KnowledgeBaseService {
     private final IndexService indexService;
 
     @Transactional
-    public KnowledgeBase create(KnowledgeBaseCreateRequest req) {
+    public KnowledgeBase create(KnowledgeBaseCreateDTO req) {
         KnowledgeBase kb = new KnowledgeBase();
         kb.setName(req.getName());
         kb.setDescription(req.getDescription());

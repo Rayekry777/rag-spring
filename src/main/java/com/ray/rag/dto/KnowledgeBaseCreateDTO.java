@@ -3,7 +3,7 @@ package com.ray.rag.dto;
 import lombok.Data;
 
 @Data
-public class KnowledgeBaseCreateRequest {
+public class KnowledgeBaseCreateDTO {
     private String name;
     private String description;
     private String departmentId;

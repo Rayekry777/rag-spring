@@ -5,7 +5,7 @@ import lombok.Data;
 import java.util.List;
 
 @Data
-public class RagQueryRequest {
+public class RagQueryDTO {
     private String question;
     private List<Long> kbIds;
 }

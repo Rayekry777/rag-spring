@@ -2,7 +2,7 @@ package com.ray.rag.controller;
 
 
 import com.ray.rag.common.ApiResponse;
-import com.ray.rag.dto.RagQueryRequest;
+import com.ray.rag.dto.RagQueryDTO;
 import com.ray.rag.service.RagQueryService;
 
 import lombok.RequiredArgsConstructor;
@@ -16,7 +16,7 @@ public class RagQueryController {
     private final RagQueryService ragQueryService;
 
     @PostMapping("/query")
-    public ApiResponse<String> query(@RequestBody RagQueryRequest req) {
+    public ApiResponse<String> query(@RequestBody RagQueryDTO req) {
         return ApiResponse.ok(ragQueryService.query(req.getQuestion(), req.getKbIds()));
     }
 }
