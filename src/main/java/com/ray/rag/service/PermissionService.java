@@ -1,6 +1,7 @@
 package com.ray.rag.service;
 
 import com.ray.rag.entity.KnowledgeBase;
+import com.ray.rag.exception.BizException;
 import com.ray.rag.repository.KbPermissionRepository;
 import com.ray.rag.repository.KnowledgeBaseRepository;
 import com.ray.rag.security.UserContext;
@@ -34,7 +35,7 @@ public class PermissionService {
                 kbId, "DEPARTMENT", deptId);
 
         if (!hasPermission) {
-            throw new RuntimeException("无权访问该知识库");
+            throw BizException.forbidden("无权访问该知识库");
         }
     }
 
