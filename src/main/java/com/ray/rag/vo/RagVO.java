@@ -25,6 +25,7 @@ public class RagVO {
     public static class Source {
         private Long chunkId;
         private Long docId;
+        private String docName;      // 文档名，来自 kb_document.file_name
         private Integer pageNum;
         private String sectionTitle;
         private String excerpt;        // 相关段落摘要（前200字）
