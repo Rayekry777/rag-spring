@@ -134,7 +134,6 @@ management:
 # ========== 日志 ==========
 logging:
   level:
-    com.jichi.ragkb: INFO
     org.springframework.ai: WARN
   pattern:
     console: "%d{HH:mm:ss} [%thread] [%X{traceId}] %-5level %logger{36} - %msg%n"
