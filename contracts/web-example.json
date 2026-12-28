@@ -1,0 +1,29 @@
+{
+  "request": {
+    "question": "年假有几天",
+    "kb_ids": [
+      "9007199254740993"
+    ]
+  },
+  "answer": {
+    "answer": "十天。[参考1]",
+    "not_found": false,
+    "session_id": "01234567-89ab-40cd-8123-456789abcdef",
+    "message_id": "9007199254740994",
+    "latency_ms": 7,
+    "sources": [
+      {
+        "chunk_id": "9007199254740995",
+        "document_id": "9007199254740996",
+        "document_name": "制度.pdf",
+        "document_version": 2,
+        "page": 3,
+        "section": null,
+        "excerpt": "十天",
+        "reference": 1,
+        "score": 0.9,
+        "score_type": "rerank"
+      }
+    ]
+  }
+}

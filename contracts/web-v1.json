@@ -1,0 +1,2074 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Enterprise RAG Web",
+    "version": "1.4.0"
+  },
+  "servers": [
+    {
+      "url": "/api/web/v1"
+    }
+  ],
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "paths": {
+    "/auth/login": {
+      "post": {
+        "operationId": "login",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "已退出"
+          }
+        }
+      }
+    },
+    "/capabilities": {
+      "get": {
+        "operationId": "capabilities",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capabilities"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kb": {
+      "get": {
+        "operationId": "listKb",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KB"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createKb",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KB"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateKB"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat": {
+      "post": {
+        "operationId": "chat",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Chat"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat/stream": {
+      "post": {
+        "operationId": "stream",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "UTF-8 JSON 事件。只以 done 为最终结果，error 或无终止事件的断线丢弃草稿。",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-events": {
+                  "status": {
+                    "$ref": "#/components/schemas/StatusEvent"
+                  },
+                  "token": {
+                    "$ref": "#/components/schemas/TokenEvent"
+                  },
+                  "done": {
+                    "$ref": "#/components/schemas/Answer"
+                  },
+                  "error": {
+                    "$ref": "#/components/schemas/Error"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Chat"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kb/{kb}/grants": {
+      "get": {
+        "operationId": "listGrants",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Grant"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "grant",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grant"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kb/{kb}/grants/{id}": {
+      "delete": {
+        "operationId": "revoke",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No content"
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          },
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/kb/{kb}/documents": {
+      "get": {
+        "operationId": "documents",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Document"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "upload",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kb/{kb}/documents/{id}/file": {
+      "put": {
+        "operationId": "replaceFile",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          },
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kb/{kb}/documents/{id}/reindex": {
+      "post": {
+        "operationId": "reindex",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          },
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/kb/{kb}/documents/{id}/download": {
+      "get": {
+        "operationId": "download",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          },
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ]
+      }
+    },
+    "/kb/{kb}/documents/{id}": {
+      "delete": {
+        "operationId": "deleteDocument",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No content"
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          },
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/kb/{kb}/documents/{id}/versions": {
+      "get": {
+        "operationId": "versions",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Task"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          },
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/kb/{kb}/documents/{id}/versions/{version}/restore": {
+      "post": {
+        "operationId": "restore",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          },
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          },
+          {
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/tasks/{task_id}": {
+      "get": {
+        "operationId": "task",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/models": {
+      "get": {
+        "operationId": "models",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Models"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "selectModel",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Models"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelSelection"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat/image": {
+      "post": {
+        "operationId": "imageChat",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageAnswer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageChat"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kb/{kb}/retrieval": {
+      "post": {
+        "operationId": "retrieval",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Retrieval"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Probe"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/kb/{kb}/evaluations": {
+      "post": {
+        "operationId": "evaluations",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Batch"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/kb/{kb}/documents/{id}/versions/{version}/chunks/{chunk}": {
+      "get": {
+        "operationId": "citationText",
+        "responses": {
+          "default": {
+            "description": "HTTP 400/401/403/404/409/429/5xx，流开始后用 error 事件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationText"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          },
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "chunk",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "in": "path"
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "Login": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 1,
+            "description": "UTF-8 最多 72 字节"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "Token": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "bearer"
+            ]
+          },
+          "expires_in": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in"
+        ]
+      },
+      "Capabilities": {
+        "type": "object",
+        "properties": {
+          "contract_version": {
+            "type": "string"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "contract_version",
+          "features"
+        ]
+      },
+      "KB": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permission": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "WRITE",
+              "READ"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "permission"
+        ]
+      },
+      "Chat": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "kb_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "nullable": true
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          }
+        },
+        "required": [
+          "question",
+          "kb_ids"
+        ],
+        "additionalProperties": false
+      },
+      "Source": {
+        "type": "object",
+        "properties": {
+          "chunk_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "document_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "document_name": {
+            "type": "string"
+          },
+          "document_version": {
+            "type": "integer",
+            "nullable": true
+          },
+          "page": {
+            "type": "integer",
+            "nullable": true
+          },
+          "section": {
+            "type": "string",
+            "nullable": true
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "score": {
+            "type": "number"
+          },
+          "score_type": {
+            "type": "string",
+            "enum": [
+              "rrf",
+              "rerank",
+              "vector"
+            ]
+          }
+        },
+        "required": [
+          "chunk_id",
+          "document_id",
+          "document_name",
+          "document_version",
+          "page",
+          "section",
+          "excerpt",
+          "reference",
+          "score",
+          "score_type"
+        ]
+      },
+      "Answer": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "not_found": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+          },
+          "message_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            }
+          }
+        },
+        "required": [
+          "answer",
+          "not_found",
+          "session_id",
+          "message_id",
+          "latency_ms",
+          "sources"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "TokenEvent": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "StatusEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "RETRIEVING",
+              "GENERATING"
+            ]
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "CreateKB": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "GrantRequest": {
+        "type": "object",
+        "properties": {
+          "subject_type": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "DEPARTMENT"
+            ]
+          },
+          "subject_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "permission": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "WRITE",
+              "READ"
+            ]
+          }
+        },
+        "required": [
+          "subject_type",
+          "subject_id",
+          "permission"
+        ]
+      },
+      "Grant": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "subject_type": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "DEPARTMENT"
+            ]
+          },
+          "subject_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "permission": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "WRITE",
+              "READ"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "subject_type",
+          "subject_id",
+          "permission"
+        ]
+      },
+      "Document": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "PROCESSING",
+              "DONE",
+              "FAILED"
+            ]
+          },
+          "active_version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "desired_version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "chunk_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "needs_reindex": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "active_version",
+          "desired_version",
+          "chunk_count",
+          "error",
+          "needs_reindex"
+        ]
+      },
+      "Task": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "document_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "target_version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "FAILED",
+              "CANCELLED",
+              "DONE"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "document_id",
+          "target_version",
+          "name",
+          "status",
+          "attempts",
+          "error"
+        ]
+      },
+      "ModelSelection": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string",
+            "enum": [
+              "cloud",
+              "local"
+            ]
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "additionalProperties": false
+      },
+      "ModelProfile": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string",
+            "enum": [
+              "cloud",
+              "local"
+            ]
+          },
+          "chat": {
+            "type": "string"
+          },
+          "embedding": {
+            "type": "string"
+          },
+          "vision": {
+            "type": "string"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "ocr": {
+            "type": "boolean"
+          },
+          "ocr_engine": {
+            "type": "string",
+            "enum": [
+              "rapidocr",
+              "vision",
+              "off"
+            ]
+          }
+        },
+        "required": [
+          "profile",
+          "chat",
+          "embedding",
+          "vision",
+          "configured",
+          "ocr",
+          "ocr_engine"
+        ],
+        "additionalProperties": false
+      },
+      "Models": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "string",
+            "enum": [
+              "cloud",
+              "local"
+            ]
+          },
+          "can_switch": {
+            "type": "boolean"
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelProfile"
+            }
+          }
+        },
+        "required": [
+          "active",
+          "can_switch",
+          "profiles"
+        ],
+        "additionalProperties": false
+      },
+      "ImageChat": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "$ref": "#/components/schemas/Chat"
+          },
+          "image_base64": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 6990508,
+            "description": "JPEG / PNG, Base64 without data URI prefix, up to 5 MiB and 16 MP"
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "cloud",
+              "local"
+            ],
+            "description": "Reject stale selections before vision inference"
+          }
+        },
+        "required": [
+          "chat",
+          "image_base64"
+        ],
+        "additionalProperties": false
+      },
+      "ImageAnswer": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/Answer"
+          },
+          "observation": {
+            "type": "string"
+          },
+          "advice": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result",
+          "observation",
+          "advice"
+        ],
+        "additionalProperties": false
+      },
+      "Mode": {
+        "type": "string",
+        "enum": [
+          "vector",
+          "hybrid",
+          "rerank",
+          "hyde",
+          "graph",
+          "agentic"
+        ]
+      },
+      "Probe": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          }
+        },
+        "required": [
+          "question",
+          "mode"
+        ]
+      },
+      "Edge": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "predicate": {
+            "type": "string"
+          },
+          "object": {
+            "type": "string"
+          },
+          "chunk_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "document_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "hop": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "subject",
+          "predicate",
+          "object",
+          "chunk_id",
+          "document_id",
+          "hop"
+        ]
+      },
+      "Retrieval": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Edge"
+            }
+          },
+          "latency_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "steps",
+          "hits",
+          "edges",
+          "latency_ms"
+        ]
+      },
+      "Sample": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "expected_document_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            },
+            "maxItems": 20
+          }
+        },
+        "required": [
+          "question",
+          "expected_document_ids"
+        ]
+      },
+      "Batch": {
+        "type": "object",
+        "properties": {
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Sample"
+            },
+            "minItems": 1,
+            "maxItems": 12
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mode"
+            },
+            "minItems": 1,
+            "maxItems": 6,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "cases",
+          "modes"
+        ],
+        "description": "最多 12 次检索。空期望集代表无答案题。"
+      },
+      "Metrics": {
+        "type": "object",
+        "properties": {
+          "hit_at_5": {
+            "type": "number",
+            "nullable": true
+          },
+          "recall_at_5": {
+            "type": "number",
+            "nullable": true
+          },
+          "mrr": {
+            "type": "number",
+            "nullable": true
+          },
+          "ndcg_at_5": {
+            "type": "number",
+            "nullable": true
+          },
+          "empty_correct": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "hit_at_5",
+          "recall_at_5",
+          "mrr",
+          "ndcg_at_5",
+          "empty_correct"
+        ]
+      },
+      "Detail": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "document_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "十进制正整数，最大 9223372036854775807"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "metrics": {
+            "type": "object",
+            "properties": {
+              "hit_at_5": {
+                "type": "number",
+                "nullable": true
+              },
+              "recall_at_5": {
+                "type": "number",
+                "nullable": true
+              },
+              "mrr": {
+                "type": "number",
+                "nullable": true
+              },
+              "ndcg_at_5": {
+                "type": "number",
+                "nullable": true
+              },
+              "empty_correct": {
+                "type": "number",
+                "nullable": true
+              }
+            },
+            "required": [
+              "hit_at_5",
+              "recall_at_5",
+              "mrr",
+              "ndcg_at_5",
+              "empty_correct"
+            ],
+            "nullable": true
+          },
+          "latency_ms": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            }
+          }
+        },
+        "required": [
+          "question",
+          "document_ids",
+          "steps",
+          "metrics",
+          "latency_ms",
+          "error",
+          "evidence"
+        ]
+      },
+      "Report": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "errors": {
+            "type": "integer"
+          },
+          "p95_ms": {
+            "type": "integer"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/Metrics"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Detail"
+            }
+          }
+        },
+        "required": [
+          "mode",
+          "errors",
+          "p95_ms",
+          "metrics",
+          "rows"
+        ]
+      },
+      "Evidence": {
+        "type": "object",
+        "properties": {
+          "chunk_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "document_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "document_version": {
+            "type": "integer",
+            "nullable": true
+          },
+          "score_type": {
+            "type": "string",
+            "enum": [
+              "rrf",
+              "rerank",
+              "vector"
+            ]
+          },
+          "score": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "chunk_id",
+          "document_id",
+          "document_version",
+          "score_type",
+          "score"
+        ]
+      },
+      "CitationText": {
+        "type": "object",
+        "required": [
+          "chunk_id",
+          "document_id",
+          "document_name",
+          "page",
+          "section",
+          "document_version",
+          "content"
+        ],
+        "properties": {
+          "chunk_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "document_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "十进制正整数，最大 9223372036854775807"
+          },
+          "document_name": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer",
+            "nullable": true
+          },
+          "section": {
+            "type": "string",
+            "nullable": true
+          },
+          "document_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "content": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
