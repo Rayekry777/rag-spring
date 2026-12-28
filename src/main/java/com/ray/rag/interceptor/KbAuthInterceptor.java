@@ -2,16 +2,16 @@ package com.ray.rag.interceptor;
 
 import cn.dev33.satoken.stp.StpUtil;
 
-import com.ray.rag.repository.KnowledgeBaseRepository;
+import com.ray.rag.service.AccountService;
 import com.ray.rag.security.UserContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-import org.springframework.web.servlet.HandlerInterceptor;
 
-import java.util.List;
+
+
 
 /**
  * 知识库权限拦截器。
@@ -22,29 +22,24 @@ import java.util.List;
 @Component
 @RequiredArgsConstructor
 @Slf4j
-public class KbAuthInterceptor implements HandlerInterceptor {
+public class KbAuthInterceptor implements org.springframework.web.servlet.AsyncHandlerInterceptor {
 
-    private final KnowledgeBaseRepository kbRepository;
+    private final AccountService accounts;
 
     @Override
     public boolean preHandle(HttpServletRequest request,
                               HttpServletResponse response,
                               Object handler) throws Exception {
-        if (!StpUtil.isLogin()) {
-            return true;  // 未登录的请求让 Sa-Token Filter 处理
-        }
-
-        // 从 Sa-Token Session 获取用户信息，写入 ThreadLocal
-        // 注意：登录时用 StpUtil.getSession().set() 存储，这里也要用 getSession().get() 读取
-        String userId = String.valueOf(StpUtil.getLoginId());
-        Object deptObj = StpUtil.getSession().get("departmentId");
-        Object roleObj = StpUtil.getSession().get("role");
-
-        String deptId = deptObj != null ? deptObj.toString() : "";
-        String role = roleObj != null ? roleObj.toString() : "MEMBER";
-
-        UserContext.set(Long.parseLong(userId), deptId, role);
+        UserContext.clear();
+        var actor = accounts.requireEnabled(StpUtil.getLoginIdAsLong());
+        UserContext.set(actor.id(), actor.department(), actor.role());
         return true;
+    }
+
+    @Override
+    public void afterConcurrentHandlingStarted(HttpServletRequest request, HttpServletResponse response,
+                                               Object handler) {
+        UserContext.clear();
     }
 
     @Override

@@ -2,9 +2,9 @@ package com.ray.rag.security;
 
 public class UserContext {
 
-    private static final ThreadLocal<Long> USER_ID = ThreadLocal.withInitial(() -> 1L);
-    private static final ThreadLocal<String> DEPARTMENT_ID = ThreadLocal.withInitial(() -> "default");
-    private static final ThreadLocal<String> ROLE = ThreadLocal.withInitial(() -> "admin");
+    private static final ThreadLocal<Long> USER_ID = new ThreadLocal<>();
+    private static final ThreadLocal<String> DEPARTMENT_ID = new ThreadLocal<>();
+    private static final ThreadLocal<String> ROLE = new ThreadLocal<>();
 
     public static Long getUserId() { return USER_ID.get(); }
     public static String getDepartmentId() { return DEPARTMENT_ID.get(); }

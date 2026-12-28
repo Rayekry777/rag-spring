@@ -44,7 +44,10 @@ public class KbDocument {
     private Integer tokenCount = 0;
 
     @Column(nullable = false)
-    private Integer version = 1;
+    private Integer version = 0;
+
+    @Column(name = "desired_version", nullable = false)
+    private Integer desiredVersion = 0;
 
     @Column(name = "uploaded_by", nullable = false)
     private Long uploadedBy;

@@ -22,42 +22,26 @@ public class MinioStorageService {
     @Value("${minio.bucket}")
     private String bucket;
 
-    /**
-     * 上传文件到 MinIO，返回对象路径。
-     * 路径格式：kb/{kbId}/{uuid}-{originalFileName}
-     */
-    public String upload(Long kbId, MultipartFile file) {
-        String objectPath = String.format("kb/%d/%s-%s",
-                kbId, UUID.randomUUID().toString().substring(0, 8), file.getOriginalFilename());
+    /** 只写不可变对象，文件名独立存入数据库。 */
+    public String store(Long kbId, byte[] bytes) {
+        String path = "kb/" + kbId + "/" + UUID.randomUUID();
         try {
             ensureBucketExists();
-            minioClient.putObject(PutObjectArgs.builder()
-                    .bucket(bucket)
-                    .object(objectPath)
-                    .stream(file.getInputStream(), file.getSize(), -1)
-                    .contentType(file.getContentType())
-                    .build());
-            log.info("[MinIO] 上传成功：path={}", objectPath);
-            return objectPath;
+            minioClient.putObject(PutObjectArgs.builder().bucket(bucket).object(path)
+                    .stream(new ByteArrayInputStream(bytes), bytes.length, -1)
+                    .contentType("application/octet-stream").build());
+            return path;
         } catch (Exception e) {
-            log.error("[MinIO] 上传失败：path={}，error={}", objectPath, e.getMessage(), e);
-            throw new RuntimeException("文件上传失败：" + e.getMessage(), e);
+            throw new com.ray.rag.exception.BizException(503, "原件存储暂不可用");
         }
     }
 
-    /**
-     * 从 MinIO 下载文件内容。
-     */
     public byte[] download(String objectPath) {
-        try {
-            InputStream stream = minioClient.getObject(GetObjectArgs.builder()
-                    .bucket(bucket)
-                    .object(objectPath)
-                    .build());
+        try (InputStream stream = minioClient.getObject(GetObjectArgs.builder()
+                .bucket(bucket).object(objectPath).build())) {
             return stream.readAllBytes();
         } catch (Exception e) {
-            log.error("[MinIO] 下载失败：path={}，error={}", objectPath, e.getMessage(), e);
-            throw new RuntimeException("文件下载失败：" + e.getMessage(), e);
+            throw new com.ray.rag.exception.BizException(503, "暂时无法读取原件");
         }
     }
 

@@ -13,4 +13,5 @@ public interface KnowledgeBaseRepository extends JpaRepository<KnowledgeBase, Lo
     List<KnowledgeBase> findByDepartmentIdAndIsDeletedFalse(String departmentId);
 
     List<KnowledgeBase> findByIsPublicTrueAndIsDeletedFalse();
+    java.util.List<KnowledgeBase> findByCreatedByAndIsDeletedFalse(Long createdBy);
 }

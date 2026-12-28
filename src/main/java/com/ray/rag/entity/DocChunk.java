@@ -41,6 +41,12 @@ public class DocChunk {
     @Column(name = "embedding", columnDefinition = "vector(1024)")
     private float[] embedding;
 
+    @Column(name="embedding_space", nullable=false, length=100)
+    private String embeddingSpace;
+
+    @Column(name="search_text", columnDefinition="TEXT")
+    private String searchText;
+
     @Column(name = "page_num")
     private Integer pageNum;
 

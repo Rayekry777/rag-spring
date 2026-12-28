@@ -40,7 +40,7 @@ public class DocumentLoaderService {
         if (parser == null) {
             log.warn("[文档加载] 不支持的文件类型：{}，文件：{}", fileType, fileName);
             return ParseResult.failure("不支持的文件类型：" + fileType +
-                    "，目前支持：PDF / DOCX / MD / TXT");
+                    "，目前支持：PDF / DOCX / XLSX / PPTX / MD / TXT / PNG / JPEG");
         }
 
         log.info("[文档加载] 开始解析：fileName={}，type={}", fileName, fileType);
@@ -66,6 +66,7 @@ public class DocumentLoaderService {
         if (dotIndex < 0) return "UNKNOWN";
         String ext = fileName.substring(dotIndex + 1).toLowerCase();
         return switch (ext) {
+            case "jpg", "jpeg", "png" -> "IMAGE";
             case "pdf"  -> "PDF";
             case "docx" -> "DOCX";
             case "md", "markdown" -> "MD";

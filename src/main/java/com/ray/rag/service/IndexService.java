@@ -1,338 +1,181 @@
 package com.ray.rag.service;
 
 import com.ray.rag.entity.*;
+import com.ray.rag.entity.IndexTask.TaskStatus;
+import com.ray.rag.entity.KbDocument.DocumentStatus;
+import com.ray.rag.exception.BizException;
 import com.ray.rag.repository.*;
 import com.ray.rag.security.UserContext;
-import com.ray.rag.service.loader.ParseResult;
-import com.ray.rag.service.splitter.ChunkResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
-import jakarta.annotation.PreDestroy;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.io.ByteArrayInputStream;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.util.*;
 
+/** PostgreSQL 为队列真源。网络请求在事务外执行，行锁和领取代次保护发布事务。 */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class IndexService {
+    private final ModelProfiles profiles;
+    private final EvidenceGraph graph;
+    private final KbDocumentRepository docs;
+    private final DocChunkRepository chunks;
+    private final IndexTaskRepository tasks;
+    private final DocumentLoaderService loader;
+    private final ChunkService splitter;
+    private final EmbeddingService embeddings;
+    private final MinioStorageService storage;
+    private final AccountService accounts;
+    private final PermissionService permissions;
+    private final TransactionTemplate transactions;
+    private final JdbcTemplate jdbc;
 
-    /** taskType 字段值——MinIO 下载入口 */
-    public static final String TASK_TYPE_FROM_MINIO = "INDEX_FROM_MINIO";
-    /** taskType 字段值——直接传文本入口（测试场景，不可自动重试） */
-    public static final String TASK_TYPE_FROM_TEXT = "INDEX_FROM_TEXT";
-
-    private final KbDocumentRepository documentRepository;
-    private final DocChunkRepository chunkRepository;
-    private final IndexTaskRepository taskRepository;
-    private final DocumentLoaderService loaderService;
-    private final ChunkService chunkService;
-    private final EmbeddingService embeddingService;
-    private final MinioStorageService minioStorageService;
-    private final IndexTaskLauncher taskLauncher;   // 后面会讲为什么要抽出这个类
-
-    /**
-     * 重试调度器：单线程、daemon——专用于"延迟到时间后把任务重新投递到 indexTaskExecutor"。
-     * 不直接 Thread.sleep 在业务线程里——避免占用 indexTaskExecutor 的 slot，
-     * 高并发失败时 sleep 会让索引线程池整体阻塞。
-     */
-    private final ScheduledExecutorService retryScheduler =
-            Executors.newSingleThreadScheduledExecutor(r -> {
-                Thread t = new Thread(r, "index-retry-scheduler");
-                t.setDaemon(true);
-                return t;
-            });
-
-    @PreDestroy
-    void shutdownRetryScheduler() {
-        retryScheduler.shutdown();
+    private LocalDateTime now() {
+        return jdbc.queryForObject("SELECT LOCALTIMESTAMP", LocalDateTime.class);
     }
 
-    /**
-     * 提交索引任务（支持直接传入文本，测试时跳过 MinIO）。
-     */
-    public void submitIndexTask(Long docId, String textContent) {
-        IndexTask task = new IndexTask();
-        task.setDocId(docId);
-        task.setTaskType(TASK_TYPE_FROM_TEXT);   // ★ 区分入口——scheduleRetry 据此跳过文本任务
-        taskRepository.save(task);
-
-        // 捕获当前用户上下文，传递给异步线程（ThreadLocal 不能跨线程）
-        taskLauncher.launchWithText(task.getId(), docId, textContent,
-                UserContext.getUserId(), UserContext.getDepartmentId(), UserContext.getRole());
-    }
-
-    /**
-     * 提交索引任务（生产模式，从 MinIO 读取文件）。
-     */
-    public void submitIndexTask(Long docId) {
-        IndexTask task = new IndexTask();
-        task.setDocId(docId);
-        task.setTaskType(TASK_TYPE_FROM_MINIO);  // ★ 区分入口——scheduleRetry 才能正确地走 MinIO 路径
-        taskRepository.save(task);
-
-        taskLauncher.launchFromMinio(task.getId(), docId,
-                UserContext.getUserId(), UserContext.getDepartmentId(), UserContext.getRole());
-    }
-
-    /**
-     * 从 MinIO 读取文件并执行索引（由 IndexTaskLauncher 异步调用）。
-     *
-     * 分阶段 try-catch 的理由：
-     *   → 文档不存在：是数据被并发删除的脏请求，重试也没用，直接 markFailed 终止
-     *   → MinIO 下载失败：通常是网络抖动 / 对象不存在，值得重试 → retryIfPossible
-     *   → 解析/索引失败：可能是文件本身格式坏、也可能是依赖服务抖动，先重试，重试上限到了再放弃
-     * 旧版本统一 catch + 写死 "从MinIO读取文件失败"——错误归因错乱、且文档不存在时会变孤儿任务。
-     */
-    public void executeFromMinio(Long taskId, Long docId) {
-        KbDocument doc;
-        // 阶段 1：取文档元数据——失败说明 docId 已被删，不重试
+    private boolean permitted(IndexTask task, KbDocument doc) {
+        var uid = UserContext.getUserId();
+        var dept = UserContext.getDepartmentId();
+        var role = UserContext.getRole();
         try {
-            doc = documentRepository.findById(docId)
-                    .orElseThrow(() -> new RuntimeException("文档不存在：docId=" + docId));
-        } catch (Exception e) {
-            markFailed(taskId, docId, e.getMessage());
-            return;   // ★ 不进入 retryIfPossible——重试也找不到这条记录
-        }
-
-        // 阶段 2：从 MinIO 下载文件——网络/IO 失败，值得重试
-        byte[] fileBytes;
-        try {
-            fileBytes = minioStorageService.download(doc.getMinioPath());
-        } catch (Exception e) {
-            markFailed(taskId, docId, "从 MinIO 读取文件失败：" + e.getMessage());
-            retryIfPossible(taskId, docId);
-            return;
-        }
-
-        // 阶段 3：解析 + 索引——失败可能是文件格式坏，也可能是 Embedding/DB 抖动，先重试
-        try {
-            ParseResult parseResult = loaderService.load(
-                    new ByteArrayInputStream(fileBytes), doc.getFileName());
-            doIndex(taskId, docId, doc, parseResult);
-            // doIndex 内部自带 try-catch，失败时已 markFailed + retry，这里 catch 兜底极端情况
-        } catch (Exception e) {
-            markFailed(taskId, docId, "文档解析或索引失败：" + e.getMessage());
-            retryIfPossible(taskId, docId);
+            var actor = accounts.requireEnabled(task.getSubmittedBy());
+            UserContext.set(actor.id(), actor.department(), actor.role());
+            permissions.requireWrite(doc.getKbId());
+            return true;
+        } catch (BizException revoked) {
+            return false;
+        } finally {
+            if (uid == null) UserContext.clear();
+            else UserContext.set(uid, dept, role);
         }
     }
 
-    /**
-     * 执行索引（直接使用文本内容，由 IndexTaskLauncher 异步调用）。
-     * 注意：文本任务失败后**不能自动重试**——文本只在内存里，重启就丢，scheduleRetry 会跳过这种 task。
-     */
-    public void executeWithText(Long taskId, Long docId, String textContent) {
-        KbDocument doc;
-        try {
-            doc = documentRepository.findById(docId)
-                    .orElseThrow(() -> new RuntimeException("文档不存在：docId=" + docId));
-        } catch (Exception e) {
-            markFailed(taskId, docId, e.getMessage());
-            return;
+    private void stop(IndexTask task, KbDocument doc, String message, boolean retry) {
+        var time = now();
+        task.setErrorMsg(message);
+        doc.setErrorMsg(message);
+        task.setLeaseUntil(null);
+        if (retry && task.getAttempts() < task.getMaxRetry()) {
+            task.setRetryCount(task.getRetryCount()+1);
+            task.setStatus(TaskStatus.PENDING);
+            task.setDueAt(time.plusSeconds(1L << task.getAttempts()));
+            doc.setStatus(DocumentStatus.PENDING);
+        } else {
+            task.setStatus(TaskStatus.FAILED);
+            task.setFinishedAt(time);
+            doc.setStatus(DocumentStatus.FAILED);
         }
-        ParseResult parseResult = ParseResult.builder()
-                .success(true)
-                .pages(List.of(ParseResult.PageContent.builder()
-                        .pageNum(1)
-                        .text(textContent)
-                        .build()))
-                .totalPages(1)
-                .build();
-        doIndex(taskId, docId, doc, parseResult);
     }
 
-    /**
-     * 核心索引逻辑：解析 → 分块 → Embedding → 写新版本 → 删旧版本 → 更新状态。
-     *
-     * 设计思路（关键）：**新版本写入完成后，才删除旧版本**——真正的"先写后删"。
-     *   每次 doIndex 都把 doc.version + 1，新写入的 chunk 用新版本号；
-     *   只有 batchInsertChunks 全部完成，才会 deleteByDocIdAndDocVersionLessThan(newVersion)。
-     *   即使新数据写入中途 JVM 挂掉，旧版本数据还在，用户查询不受影响，
-     *   下一次重试又会再把 version+1 重新走一遍，幂等。
-     *
-     * 历史版本曾经"先删旧再写新"——一旦写新挂掉，旧的也没了，用户查询直接空——已废弃。
-     */
-    private void doIndex(Long taskId, Long docId, KbDocument doc, ParseResult parseResult) {
-        updateTaskStatus(taskId, IndexTask.TaskStatus.RUNNING);
-        updateDocStatus(docId, KbDocument.DocumentStatus.PROCESSING);
+    private record Claim(Long id, Long docId, Long kbId, int version, int attempt,
+                         String key, String name, String hash) {}
 
+    private Claim claim(Long requested) {
+        var task = tasks.claimNext(requested).orElse(null);
+        if (task == null) return null;
+        var doc = docs.findById(task.getDocId()).orElseThrow();
+        if (task.getAttempts() >= task.getMaxRetry() || !permitted(task, doc)) {
+            stop(task, doc, "领取次数已达上限或写入授权已失效", false);
+            return null;
+        }
+        var time = now();
+        task.setAttempts(task.getAttempts()+1);
+        task.setStatus(TaskStatus.RUNNING);
+        task.setStartedAt(time);
+        task.setErrorMsg(null);
+        task.setLeaseUntil(time.plusMinutes(15));
+        doc.setStatus(DocumentStatus.PROCESSING);
+        doc.setErrorMsg(null);
+        return new Claim(task.getId(), doc.getId(), doc.getKbId(), task.getTargetVersion(),
+                task.getAttempts(), task.getObjectKey(), task.getInputName(), task.getContentHash());
+    }
+
+    /** 两次进程启动之间只需要保留数据库和对象存储。 */
+    public boolean runNext() { return run(null); }
+
+    public boolean run(Long requested) {
+        var work = transactions.execute(status -> claim(requested));
+        if (work == null) return false;
         try {
-            if (!parseResult.isSuccess()) {
-                throw new RuntimeException("文档解析失败：" + parseResult.getErrorMsg());
+            byte[] bytes = storage.download(work.key());
+            String hash = DocumentUpdateService.digest(bytes);
+            if (work.hash() != null && !work.hash().equals(hash)) throw new IllegalStateException("digest");
+            var parsed = loader.load(new ByteArrayInputStream(bytes), work.name());
+            if (!parsed.isSuccess()) throw new IllegalStateException("parse");
+            var parts = splitter.chunk(parsed);
+            if (parts.isEmpty()) throw new IllegalStateException("empty document");
+            List<DocChunk> rows = new ArrayList<>();
+            for (int i=0; i<parts.size(); i+=32) {
+                var batch = parts.subList(i, Math.min(parts.size(), i+32));
+                var vectors = embeddings.embedBatch(batch.stream().map(c -> c.getContent()).toList());
+                if (vectors.size()!=batch.size()) throw new IllegalStateException("embedding count");
+                for (int k=0; k<batch.size(); k++) {
+                    var part = batch.get(k);
+                    var row = new DocChunk();
+                    row.setDocId(work.docId());
+                    row.setKbId(work.kbId());
+                    row.setDocVersion(work.version());
+                    row.setChunkIndex(part.getChunkIndex());
+                    row.setContent(part.getContent());
+                    row.setSearchText(String.join(" ", TsQueryBuilder.terms(
+                            Objects.toString(part.getSectionTitle(),"")+" "+part.getContent())));
+                    row.setPageNum(part.getPageNum());
+                    row.setSectionTitle(part.getSectionTitle());
+                    row.setTokenCount(part.getEstimatedTokens());
+                    row.setEmbeddingSpace(profiles.space());
+                    row.setEmbedding(vectors.get(k));
+                    rows.add(row);
+                }
+                if (i+32 < parts.size() && !Boolean.TRUE.equals(transactions.execute(s ->
+                        finish(work, null, null, true)))) return false;
             }
-
-            // 第一步：分块
-            List<ChunkResult> chunks = chunkService.chunk(parseResult);
-            if (chunks.isEmpty()) {
-                throw new RuntimeException("分块结果为空，文档可能无有效文本内容");
-            }
-            log.info("[IndexService] docId={}，分块完成，共{}块", docId, chunks.size());
-
-            // 第二步：批量 Embedding
-            List<String> texts = chunks.stream().map(ChunkResult::getContent).toList();
-            List<float[]> embeddings = embeddingService.embedBatch(texts);
-
-            // ★ 第三步：递增版本号——下面写入用新版本号；旧 chunk 保持旧版本号不动
-            //   先 save 让"读 doc.version 的并发查询"能看到新版本，
-            //   但旧版本 chunk 还在，查询时 ORDER BY docVersion DESC 取最新即可。
-            //
-            //   ⚠️ 这里 save 之前必须显式 setStatus(PROCESSING)——doc 参数对象是更早 findById 拿的，
-            //     内存里的 status 还是 PENDING；而 updateDocStatus 是用另一个对象 save 的。
-            //     如果不显式 set，这次 save 会把 doc.status=PENDING 写回 DB，覆盖掉 PROCESSING。
-            int newVersion = (doc.getVersion() == null ? 1 : doc.getVersion() + 1);
-            doc.setVersion(newVersion);
-            doc.setStatus(KbDocument.DocumentStatus.PROCESSING);  // ★ 保持 PROCESSING，不被覆盖
-            documentRepository.save(doc);
-
-            // 第四步：批量写入新版本数据
-            List<DocChunk> docChunks = new ArrayList<>();
-            int totalTokens = 0;
-            for (int i = 0; i < chunks.size(); i++) {
-                ChunkResult chunk = chunks.get(i);
-                DocChunk docChunk = new DocChunk();
-                docChunk.setDocId(docId);
-                docChunk.setKbId(doc.getKbId());
-                docChunk.setChunkIndex(chunk.getChunkIndex());
-                docChunk.setContent(chunk.getContent());
-                docChunk.setEmbedding(embeddings.get(i));
-                docChunk.setPageNum(chunk.getPageNum());
-                docChunk.setSectionTitle(chunk.getSectionTitle());
-                docChunk.setTokenCount(chunk.getEstimatedTokens());
-                docChunk.setDocVersion(newVersion);   // ★ 用新版本号
-                docChunks.add(docChunk);
-                totalTokens += chunk.getEstimatedTokens();
-            }
-
-            batchInsertChunks(docChunks);
-
-            // ★ 第五步：新数据写入完成后，才删除旧版本——真正的"先写后删"
-            //   即使这一步挂了，旧版本 chunk 也只是没删干净，下次重建会再清，
-            //   不会出现"旧的没了、新的没全"的窗口。
-            chunkRepository.deleteByDocIdAndDocVersionLessThan(docId, newVersion);
-
-            // 第六步：更新文档状态
-            doc.setStatus(KbDocument.DocumentStatus.DONE);
-            doc.setChunkCount(chunks.size());
-            doc.setTokenCount(totalTokens);
-            doc.setIndexedAt(LocalDateTime.now());
-            documentRepository.save(doc);
-
-            updateTaskStatus(taskId, IndexTask.TaskStatus.DONE);
-
-            log.info("[IndexService] 索引完成：docId={}，version={}，chunks={}，tokens={}",
-                    docId, newVersion, chunks.size(), totalTokens);
-
-        } catch (Exception e) {
-            log.error("[IndexService] 索引失败：docId={}，error={}", docId, e.getMessage(), e);
-            markFailed(taskId, docId, e.getMessage());
-            retryIfPossible(taskId, docId);
+            return Boolean.TRUE.equals(transactions.execute(s -> finish(work, rows, hash, false)));
+        } catch (Exception ex) {
+            log.warn("[Index] task={} attempt={} error={}",work.id(),work.attempt(),ex.getClass().getSimpleName());
+            transactions.executeWithoutResult(status -> finish(work, null, null, false));
+            return false;
         }
     }
 
-    /**
-     * 分批写入，每批 50 条。
-     * 为什么不直接 saveAll 一把梭？因为一份大文档可能有几百个 chunk，
-     * 单次 INSERT 几百行对数据库的压力很大（长事务 + 大量 WAL 日志），
-     * 分批写可以减少单次事务大小，也方便观察写入进度。
-     */
-    private void batchInsertChunks(List<DocChunk> chunks) {
-        int batchSize = 50;
-        for (int i = 0; i < chunks.size(); i += batchSize) {
-            List<DocChunk> batch = chunks.subList(i, Math.min(i + batchSize, chunks.size()));
-            chunkRepository.saveAll(batch);
-            log.debug("[IndexService] 写入批次 {}/{}",
-                    i / batchSize + 1, (chunks.size() + batchSize - 1) / batchSize);
+    private boolean finish(Claim work, List<DocChunk> rows, String hash, boolean renew) {
+        var doc = docs.lockById(work.docId()).orElseThrow();
+        var task = tasks.findById(work.id()).orElseThrow();
+        if (task.getStatus()!=TaskStatus.RUNNING || task.getAttempts()!=work.attempt()
+                || doc.getIsDeleted() || doc.getDesiredVersion()!=work.version()
+                || doc.getVersion()>=work.version() || !task.getLeaseUntil().isAfter(now())) return false;
+        if (!permitted(task, doc)) {
+            stop(task, doc, "写入授权已失效", false);
+            return false;
         }
-    }
-
-    private void markFailed(Long taskId, Long docId, String errorMsg) {
-        IndexTask task = taskRepository.findById(taskId).orElseThrow();
-        task.setStatus(IndexTask.TaskStatus.FAILED);
-        task.setErrorMsg(errorMsg);
-        task.setFinishedAt(LocalDateTime.now());
-        taskRepository.save(task);
-
-        documentRepository.findById(docId).ifPresent(doc -> {
-            doc.setStatus(KbDocument.DocumentStatus.FAILED);
-            doc.setErrorMsg(errorMsg);
-            documentRepository.save(doc);
-        });
-    }
-
-    private void retryIfPossible(Long taskId, Long docId) {
-        IndexTask task = taskRepository.findById(taskId).orElseThrow();
-        if (task.canRetry()) {
-            task.setRetryCount(task.getRetryCount() + 1);
-            task.setStatus(IndexTask.TaskStatus.PENDING);
-            taskRepository.save(task);
-            log.info("[IndexService] 任务将重试：taskId={}，retryCount={}", taskId, task.getRetryCount());
-            // 延迟重试（指数退避：1s, 2s, 4s）
-            scheduleRetry(taskId, docId, task.getRetryCount());
+        if (renew) {
+            task.setLeaseUntil(now().plusMinutes(15));
+            return true;
         }
-    }
-
-    /**
-     * 延迟重试——指数退避（1s → 2s → 4s …）。
-     *
-     * 关键设计：
-     *   1. 用独立的 retryScheduler 延迟、**不在 indexTaskExecutor 线程里 Thread.sleep**——
-     *      否则多个失败任务并发 sleep 会把索引线程池整体阻塞。
-     *   2. 时间到了通过 taskLauncher 把任务**重新投递到 indexTaskExecutor**——
-     *      走 @Async 代理，UserContext 在新线程里重新 set。
-     *   3. 根据 task.taskType **正确选择重投入口**——
-     *      MinIO 任务走 launchFromMinio，文本任务（文本只在内存里）直接放弃自动重试。
-     */
-    protected void scheduleRetry(Long taskId, Long docId, int retryCount) {
-        IndexTask task = taskRepository.findById(taskId).orElse(null);
-        if (task == null) {
-            log.warn("[IndexService] 重试时找不到 task：taskId={}", taskId);
-            return;
+        if (rows == null) {
+            stop(task, doc, "索引失败，请检查文件和模型配置", true);
+            return false;
         }
-
-        // ★ 文本任务无法自动重试——文本只在内存里，无法持久化
-        if (TASK_TYPE_FROM_TEXT.equals(task.getTaskType())) {
-            log.warn("[IndexService] 文本任务（taskType={}）不支持自动重试：taskId={}",
-                    task.getTaskType(), taskId);
-            return;
-        }
-
-        // 在业务线程里**先捕获** UserContext——延迟回调时 ThreadLocal 已被清空
-        Long userId = UserContext.getUserId();
-        String departmentId = UserContext.getDepartmentId();
-        String role = UserContext.getRole();
-        long delaySeconds = (long) Math.pow(2, retryCount - 1);
-
-        retryScheduler.schedule(() -> {
-            try {
-                // ★ 通过 taskLauncher 重新投递——走 @Async 代理 → indexTaskExecutor 起新线程
-                //   不要直接 executeFromMinio()，否则会跑在 retryScheduler 的单线程上
-                taskLauncher.launchFromMinio(taskId, docId, userId, departmentId, role);
-            } catch (Exception e) {
-                log.error("[IndexService] 重投递任务失败：taskId={}, err={}", taskId, e.getMessage(), e);
-            }
-        }, delaySeconds, TimeUnit.SECONDS);
-    }
-
-    private void updateTaskStatus(Long taskId, IndexTask.TaskStatus status) {
-        taskRepository.findById(taskId).ifPresent(t -> {
-            t.setStatus(status);
-            if (status == IndexTask.TaskStatus.RUNNING) t.setStartedAt(LocalDateTime.now());
-            if (status == IndexTask.TaskStatus.DONE)    t.setFinishedAt(LocalDateTime.now());
-            taskRepository.save(t);
-        });
-    }
-
-    private void updateDocStatus(Long docId, KbDocument.DocumentStatus status) {
-        documentRepository.findById(docId).ifPresent(d -> {
-            d.setStatus(status);
-            documentRepository.save(d);
-        });
+        chunks.saveAllAndFlush(rows);
+        graph.index(rows);
+        if (doc.getVersion()>0) chunks.deleteByDocIdAndDocVersionLessThan(doc.getId(),doc.getVersion());
+        doc.setFileName(work.name());
+        doc.setFileType(DocumentTxService.type(work.name()));
+        doc.setFileSize(task.getInputSize());
+        doc.setMinioPath(work.key());
+        doc.setVersion(work.version());
+        doc.setStatus(DocumentStatus.DONE);
+        doc.setChunkCount(rows.size());
+        doc.setTokenCount(rows.stream().mapToInt(DocChunk::getTokenCount).sum());
+        doc.setIndexedAt(now());
+        task.setContentHash(hash);
+        task.setLeaseUntil(null);
+        task.setStatus(TaskStatus.DONE);
+        task.setFinishedAt(doc.getIndexedAt());
+        return true;
     }
 }

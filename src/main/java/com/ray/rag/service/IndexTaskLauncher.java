@@ -1,39 +1,19 @@
 package com.ray.rag.service;
 
-
-import com.ray.rag.security.UserContext;
-import org.springframework.context.annotation.Lazy;
-import org.springframework.scheduling.annotation.Async;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+/** 可在 API 节点关闭轮询，多实例通过 SKIP LOCKED 分摊任务。 */
 @Component
+@EnableScheduling
+@ConditionalOnProperty(name="rag.worker.enabled", havingValue="true", matchIfMissing=true)
+@RequiredArgsConstructor
 public class IndexTaskLauncher {
+    private final IndexService worker;
 
-    private final IndexService indexService;
-
-    public IndexTaskLauncher(@Lazy IndexService indexService) {
-        this.indexService = indexService;
-    }
-
-    @Async("indexTaskExecutor")
-    public void launchFromMinio(Long taskId, Long docId,
-                                Long userId, String departmentId, String role) {
-        UserContext.set(userId, departmentId, role);
-        try {
-            indexService.executeFromMinio(taskId, docId);
-        } finally {
-            UserContext.clear();
-        }
-    }
-
-    @Async("indexTaskExecutor")
-    public void launchWithText(Long taskId, Long docId, String textContent,
-                               Long userId, String departmentId, String role) {
-        UserContext.set(userId, departmentId, role);
-        try {
-            indexService.executeWithText(taskId, docId, textContent);
-        } finally {
-            UserContext.clear();
-        }
-    }
+    @Scheduled(fixedDelayString="${rag.worker.delay-ms:2000}")
+    public void poll() { worker.runNext(); }
 }

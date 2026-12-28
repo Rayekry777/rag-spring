@@ -37,16 +37,16 @@ public interface DocChunkRepository extends JpaRepository<DocChunk, Long> {
             SELECT c.*
             FROM kb_doc_chunk c
             JOIN kb_document  d ON c.doc_id = d.id
-            WHERE c.kb_id = :kbId
-              AND c.doc_version = d.version
+            WHERE c.kb_id IN (:kbIds) AND c.kb_id = d.kb_id
+              AND c.doc_version = d.version AND c.embedding_space = :space
               AND d.is_deleted = FALSE
-            ORDER BY c.embedding <=> CAST(:embedding AS vector)
+            ORDER BY c.embedding <=> CAST(:embedding AS vector), c.id
             LIMIT :topK
             """, nativeQuery = true)
     List<DocChunk> findByVectorSimilarity(
-            @Param("kbId") Long kbId,
+            @Param("kbIds") List<Long> kbIds,
             @Param("embedding") String embedding,   // PGVector 格式字符串：[0.1,0.2,...]
-            @Param("topK") int topK);
+            @Param("topK") int topK, @Param("space") String space);
 
     /**
      * 全文检索（PostgreSQL 全文搜索）。
@@ -64,17 +64,17 @@ public interface DocChunkRepository extends JpaRepository<DocChunk, Long> {
             SELECT c.*
             FROM kb_doc_chunk c
             JOIN kb_document  d ON c.doc_id = d.id
-            WHERE c.kb_id = :kbId
-              AND c.doc_version = d.version
+            WHERE c.kb_id IN (:kbIds) AND c.kb_id = d.kb_id
+              AND c.doc_version = d.version AND c.embedding_space = :space
               AND d.is_deleted = FALSE
-              AND c.content_tsv @@ to_tsquery('simple', :tsQuery)
-            ORDER BY ts_rank(c.content_tsv, to_tsquery('simple', :tsQuery)) DESC
+              AND to_tsvector('simple'::regconfig, coalesce(c.search_text,c.content)) @@ to_tsquery('simple', :tsQuery)
+            ORDER BY ts_rank(to_tsvector('simple'::regconfig, coalesce(c.search_text,c.content)), to_tsquery('simple', :tsQuery)) DESC, c.id
             LIMIT :topK
             """, nativeQuery = true)
     List<DocChunk> findByFullTextSearch(
-            @Param("kbId") Long kbId,
+            @Param("kbIds") List<Long> kbIds,
             @Param("tsQuery") String tsQuery,       // 例如："技术 & 规范 & 接口"
-            @Param("topK") int topK);
+            @Param("topK") int topK, @Param("space") String space);
 
     /** 按文档 ID 查询所有分块 */
     List<DocChunk> findByDocId(Long docId);
@@ -98,5 +98,10 @@ public interface DocChunkRepository extends JpaRepository<DocChunk, Long> {
     long countByKbId(@Param("kbId") Long kbId);
 
     /** 查询知识库下所有 Chunk（评估数据集标注时使用） */
+    @Query(value = """
+            SELECT c.* FROM kb_doc_chunk c JOIN kb_document d ON c.doc_id = d.id
+            WHERE c.kb_id = :kbId AND c.kb_id = d.kb_id
+              AND c.doc_version = d.version AND d.is_deleted = FALSE
+            """, nativeQuery = true)
     List<DocChunk> findByKbId(@Param("kbId") Long kbId);
 }

@@ -57,10 +57,7 @@ public class KnowledgeBaseController {
     public ApiResponse<IndexStatusVO> getStatus(
             @PathVariable Long kbId,
             @PathVariable Long docId) {
-        permissionService.requireRead(kbId);
-
-        KbDocument doc = documentRepository.findById(docId)
-                .orElseThrow(() -> new RuntimeException("文档不存在"));
+        KbDocument doc = permissionService.requireDocument(kbId, docId, false);
 
         // 查最新的索引任务（可能有重试）
         IndexTask latestTask = taskRepository
@@ -92,7 +89,7 @@ public class KnowledgeBaseController {
     public ApiResponse<Void> deleteDocument(
             @PathVariable Long kbId,
             @PathVariable Long docId) {
-        permissionService.requireWrite(kbId);
+        permissionService.requireDocument(kbId, docId, true);
         kbService.deleteDocument(docId);
         return ApiResponse.ok(null);
     }
@@ -102,9 +99,8 @@ public class KnowledgeBaseController {
     public ResponseEntity<byte[]> download(
             @PathVariable Long kbId,
             @PathVariable Long docId) {
-        permissionService.requireRead(kbId);
-        KbDocument doc = documentRepository.findById(docId)
-                .orElseThrow(() -> new RuntimeException("文档不存在"));
+        KbDocument doc = permissionService.requireDocument(kbId, docId, false);
+        if (doc.getVersion() == 0) throw new com.ray.rag.exception.BizException(409, "文档尚未发布");
         byte[] content = minioService.download(doc.getMinioPath());
         String encodedName = URLEncoder.encode(doc.getFileName(), StandardCharsets.UTF_8)
                 .replace("+", "%20");
@@ -120,7 +116,7 @@ public class KnowledgeBaseController {
     public ApiResponse<String> reindex(
             @PathVariable Long kbId,
             @PathVariable Long docId) {
-        permissionService.requireWrite(kbId);
+        permissionService.requireDocument(kbId, docId, true);
         kbService.reindex(docId);
         return ApiResponse.ok("重建索引任务已提交，请通过 /status 接口查询进度");
     }

@@ -44,11 +44,15 @@ public class IndexTask {
     @Column(name = "finished_at")
     private LocalDateTime finishedAt;
 
-    public enum TaskStatus {
-        PENDING, RUNNING, DONE, FAILED
-    }
+    private Integer targetVersion;
+    private String objectKey;
+    private String inputName;
+    private Long inputSize;
+    private Long submittedBy;
+    private String contentHash;
+    private LocalDateTime dueAt = LocalDateTime.now();
+    private LocalDateTime leaseUntil;
+    private Integer attempts = 0;
 
-    public boolean canRetry() {
-        return retryCount < maxRetry && status == TaskStatus.FAILED;
-    }
+    public enum TaskStatus { PENDING, RUNNING, DONE, FAILED, CANCELLED }
 }

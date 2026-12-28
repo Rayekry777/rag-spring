@@ -21,16 +21,19 @@ public class GlobalExceptionHandler {
     }
 
     /** 请求体不是合法 JSON（客户端问题），返回 400，不打 ERROR 日志 */
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ApiResponse<Void>> handleNotReadable(HttpMessageNotReadableException e) {
-        log.warn("[请求体解析失败] {}", e.getMessage());
+    @ExceptionHandler({HttpMessageNotReadableException.class,
+            org.springframework.web.multipart.support.MissingServletRequestPartException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+            org.springframework.web.multipart.MaxUploadSizeExceededException.class})
+    public ResponseEntity<ApiResponse<Void>> handleNotReadable(Exception e) {
+        log.warn("[请求体解析失败]");
         return ResponseEntity.status(400)
-                .body(ApiResponse.error(400, "请求体不是合法的 JSON，请检查字段名和格式"));
+                .body(ApiResponse.error(400, "请求参数无效或文件超过大小限制"));
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleException(Exception e) {
-        log.error("[系统异常] {}", e.getMessage(), e);
+        log.error("[系统异常] {}", e.getClass().getSimpleName());
         return ResponseEntity.status(500)
                 .body(ApiResponse.error(500, "系统内部错误，请稍后重试"));
     }
