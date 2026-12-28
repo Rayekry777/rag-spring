@@ -1,0 +1,4 @@
+# Opt in with SPRING_PROFILES_ACTIVE=vm from the Java repository root.
+spring:
+  config:
+    import: "file:./.env.vm[.properties]"

@@ -6,19 +6,11 @@ spring:
   sql:
     init:
       mode: never
-      schema-locations: classpath:db/schema.sql
-      data-locations: classpath:db/data.sql
-  cache:
-    type: redis
-    redis:
-      time-to-live: 600000    # 10 分钟
-      cache-null-values: false
-
   # ========== 数据库 ==========
   datasource:
-    url: jdbc:postgresql://192.168.126.132:5432/rag-java
-    username: ${DB_USERNAME:rag-java}
-    password: ${DB_PASSWORD:123456}
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: 20
@@ -26,6 +18,7 @@ spring:
       connection-timeout: 30000
 
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate          # 生产用 validate，不自动改表结构
     show-sql: false
@@ -37,23 +30,15 @@ spring:
   # ========== Redis ==========
   data:
     redis:
-      host: ${REDIS_HOST:192.168.126.132}
-      port: 6379
-      password: ${REDIS_PASSWORD:}
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DATABASE:0}
+      password: ${REDIS_PASSWORD}
       lettuce:
         pool:
           max-active: 16
           max-idle: 8
           min-idle: 2
-
-  # ========== 异步任务线程池 ==========
-  task:
-    execution:
-      pool:
-        core-size: 4
-        max-size: 8
-        queue-capacity: 100
-      thread-name-prefix: "index-task-"
 
   # ========== 文件上传限制 ==========
   servlet:
@@ -66,29 +51,29 @@ spring:
     openai:
       # 使用 DashScope 的 OpenAI 兼容接口
       base-url: https://dashscope.aliyuncs.com/compatible-mode
-      api-key: ${DASHSCOPE_API_KEY}
+      api-key: ${DASHSCOPE_API_KEY:unconfigured}
       chat:
         options:
           model: deepseek-v4.1-flash
           temperature: 0.1      # RAG 场景用低温，减少幻觉
           max-tokens: 2048
       embedding:
-        base-url: https://dashscope.aliyuncs.com/compatible-mode
-        api-key: ${DASHSCOPE_API_KEY}
+        base-url: ${RAG_EMBEDDING_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode}
+        api-key: ${RAG_EMBEDDING_KEY:${DASHSCOPE_API_KEY:unconfigured}}
         options:
-          model: text-embedding-v3
+          model: ${RAG_EMBEDDING_MODEL:text-embedding-v3}
 
 # ========== MinIO ==========
 minio:
-  endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
-  access-key: ${MINIO_ACCESS_KEY:minioadmin}
-  secret-key: ${MINIO_SECRET_KEY:minioadmin}
-  bucket: rag-documents
+  endpoint: ${MINIO_ENDPOINT}
+  access-key: ${MINIO_ACCESS_KEY}
+  secret-key: ${MINIO_SECRET_KEY}
+  bucket: ${MINIO_BUCKET:rag-documents}
 
 # ========== Reranker ==========
 reranker:
   endpoint: https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank
-  api-key: ${DASHSCOPE_API_KEY}
+  api-key: ${RAG_RERANK_KEY:${DASHSCOPE_API_KEY:unconfigured}}
   model: gte-rerank-v2
   timeout-ms: 800       # 超时时间，超过则降级
   top-n: 5              # 精排后保留 Top 5
@@ -107,10 +92,11 @@ rag:
     max-tokens: 3000    # 传给模型的最大 context Token 数
   cache:
     embedding-ttl: 7d   # Embedding 缓存有效期
-    query-ttl: 10m      # 查询结果缓存有效期
 
 # ========== Sa-Token ==========
 sa-token:
+  is-read-body: false
+  is-read-cookie: false
   token-name: Authorization
   token-prefix: Bearer
   timeout: 86400        # Token 有效期 1 天
@@ -126,7 +112,7 @@ management:
         include: health, info, metrics, prometheus
   endpoint:
     health:
-      show-details: always
+      show-details: when_authorized
   metrics:
     tags:
       application: ${spring.application.name}
