@@ -15,6 +15,10 @@ import java.util.regex.Pattern;
 @Component
 @Slf4j
 public class PdfParser implements DocumentParser {
+    private final com.ray.rag.service.VisionService vision;
+
+    public PdfParser(com.ray.rag.service.VisionService vision) { this.vision = vision; }
+
 
     // 识别章节标题：以"第X章"/"第X节"/"一、"/"1."等开头的行
     private static final Pattern HEADING_PATTERN =
@@ -32,6 +36,9 @@ public class PdfParser implements DocumentParser {
             int totalPages = document.getNumberOfPages();
             List<ParseResult.PageContent> pages = new ArrayList<>();
 
+            int scans = 0;
+            var renderer = new org.apache.pdfbox.rendering.PDFRenderer(document);
+            renderer.setSubsamplingAllowed(true);
             PDFTextStripper stripper = new PDFTextStripper();
             stripper.setSortByPosition(true);  // 按位置排序，处理多栏布局
 
@@ -42,20 +49,26 @@ public class PdfParser implements DocumentParser {
                     String text = stripper.getText(document);
                     text = cleanText(text);
 
-                    if (text.isBlank()) {
-                        log.debug("[PDF解析] 第{}页内容为空，可能是图片页，跳过", pageNum);
-                        continue;
+                    boolean scanned = text.isBlank();
+                    if (scanned) {
+                        if (!vision.ocrEnabled()) continue;
+                        if (++scans > 30) return ParseResult.failure("单次最多 OCR 30 页");
+                        var box = document.getPage(pageNum-1).getCropBox();
+                        float size = Math.max(box.getWidth(),box.getHeight());
+                        if (!Float.isFinite(size) || size<=0) return ParseResult.failure("无效页面");
+                        var image = renderer.renderImage(pageNum-1,Math.min(2f,2048f/size));
+                        text = cleanText(vision.ocr(vision.encode(image)));
+                        if (text.isBlank()) continue;
                     }
 
                     pages.add(ParseResult.PageContent.builder()
                             .pageNum(pageNum)
                             .text(text)
-                            .sectionTitle(detectHeading(text))
+                            .sectionTitle(scanned ? "OCR" : detectHeading(text))
                             .build());
 
                 } catch (Exception e) {
-                    // 单页解析失败不影响其他页
-                    log.warn("[PDF解析] 第{}页解析失败：{}", pageNum, e.getMessage());
+                    return ParseResult.failure("第"+pageNum+"页解析失败");
                 }
             }
 

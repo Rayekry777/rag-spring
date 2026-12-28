@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
 @Slf4j
 @RequiredArgsConstructor
 public class RerankerService {
+    private final ModelProfiles profiles;
 
     private final WebClient.Builder webClientBuilder;
     private final TokenMetrics tokenMetrics;
@@ -54,19 +55,15 @@ public class RerankerService {
             int topN) {
 
         if (candidates.isEmpty()) return candidates;
-        if (candidates.size() <= topN) {
-            // 候选数量已经不多，不需要精排
-            return candidates;
-        }
-
+        if (profiles.local()) return candidates.stream().limit(topN).toList();
         try {
             List<HybridRetrieverService.ScoredChunk> reranked =
-                    callRerankApi(question, candidates, topN);
+                    callRerankApi(question, candidates, Math.min(topN, candidates.size()));
             log.info("[Reranker] 精排完成：候选={}，返回={}", candidates.size(), reranked.size());
             return reranked;
 
         } catch (Exception e) {
-            log.warn("[Reranker] 精排失败或超时，降级使用 RRF 分数：{}", e.getMessage());
+            log.warn("[Reranker] 精排失败或超时，降级使用 RRF 分数：{}", e.getClass().getSimpleName());
             // 降级：直接用 RRF 分数取 TopN
             return candidates.stream()
                     .limit(topN)
@@ -81,7 +78,8 @@ public class RerankerService {
 
         // 构建请求体（DashScope gte-rerank-v2 要求嵌套格式）
         List<String> docs = candidates.stream()
-                .map(HybridRetrieverService.ScoredChunk::content)
+                .map(c -> c.chunk().getSectionTitle()==null ? c.content() :
+                        c.chunk().getSectionTitle()+"\n"+c.content())
                 .collect(Collectors.toList());
 
         RerankRequest request = new RerankRequest();
@@ -89,7 +87,7 @@ public class RerankerService {
         request.setInput(new RerankInput(question, docs));
         request.setParameters(new RerankParams(topN, false));
 
-        WebClient client = webClientBuilder
+        WebClient client = webClientBuilder.clone()
                 .baseUrl(endpoint)
                 .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
                 .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
@@ -110,14 +108,21 @@ public class RerankerService {
             tokenMetrics.recordContextTokens(response.getUsage().getTotalTokens());
         }
 
+        Set<Integer> indices = new HashSet<>();
+        for (var item:response.getOutput().getResults()) {
+            if (item.getIndex()<0 || item.getIndex()>=candidates.size() || !indices.add(item.getIndex())
+                    || !Double.isFinite(item.getRelevanceScore()) || item.getRelevanceScore()<0 || item.getRelevanceScore()>1)
+                throw new IllegalArgumentException("精排结果无效");
+        }
         // 按精排分数组装结果
         return response.getOutput().getResults().stream()
                 .sorted(Comparator.comparingDouble(RerankResult::getRelevanceScore).reversed())
+                .limit(topN)
                 .map(r -> {
                     HybridRetrieverService.ScoredChunk original = candidates.get(r.getIndex());
                     return new HybridRetrieverService.ScoredChunk(
                             original.chunk(),
-                            r.getRelevanceScore()
+                            r.getRelevanceScore(), HybridRetrieverService.ScoreType.RERANK
                     );
                 })
                 .collect(Collectors.toList());
@@ -169,9 +174,9 @@ public class RerankerService {
 
     @Data
     static class RerankResult {
-        private int index;                       // 对应 candidates 列表中的下标
+        private Integer index;                       // 对应 candidates 列表中的下标
         @JsonProperty("relevance_score")
-        private double relevanceScore;           // 精排分数 [0, 1]
+        private Double relevanceScore;           // 精排分数 [0, 1]
     }
 
     @Data

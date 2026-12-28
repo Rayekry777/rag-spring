@@ -52,9 +52,9 @@ public class ChunkService {
 
         List<ChunkResult> chunks = splitter.split(parseResult, config);
 
-        // 过滤掉太短的块（少于 20 字符的碎片没有检索价值）
+        // 保留独立的短制度、编号与数值，只过滤空白块。
         chunks = chunks.stream()
-                .filter(c -> c.getContent().length() >= 20)
+                .filter(c -> c.getContent() != null && !c.getContent().isBlank())
                 .toList();
 
         log.debug("[分块] 完成分块：策略={}，共{}块，总字符={}",

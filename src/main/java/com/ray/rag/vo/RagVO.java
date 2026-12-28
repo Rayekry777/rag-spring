@@ -13,6 +13,8 @@ import java.util.List;
 @AllArgsConstructor
 public class RagVO {
 
+    private String sessionId;
+    private Long messageId;
     private String answer;
     private List<Source> sources;
     private int latencyMs;
@@ -23,6 +25,9 @@ public class RagVO {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class Source {
+        private Integer reference;
+        private Integer documentVersion;
+        private String scoreType;
         private Long chunkId;
         private Long docId;
         private String docName;      // 文档名，来自 kb_document.file_name

@@ -9,6 +9,8 @@ import com.ray.rag.eval.service.EvalDatasetRepository;
 import com.ray.rag.eval.service.EvalService;
 import com.ray.rag.repository.DocChunkRepository;
 import com.ray.rag.security.UserContext;
+import com.ray.rag.service.PermissionService;
+import com.ray.rag.exception.BizException;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -20,6 +22,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class EvalController {
 
+    private final PermissionService permissions;
     private final EvalService evalService;
     private final EvalDatasetRepository datasetRepository;
     private final DocChunkRepository chunkRepository;
@@ -29,6 +32,7 @@ public class EvalController {
     public ApiResponse<EvalReport> runEval(
             @PathVariable Long kbId,
             @RequestParam(defaultValue = "latest") String version) {
+        permissions.requireAdmin(kbId);
         EvalReport report = evalService.runEvaluation(kbId, version);
         return ApiResponse.ok(report);
     }
@@ -36,6 +40,7 @@ public class EvalController {
     /** 查看历史评估对比 */
     @GetMapping("/{kbId}/history")
     public ApiResponse<List<EvalReport>> getHistory(@PathVariable Long kbId) {
+        permissions.requireAdmin(kbId);
         return ApiResponse.ok(evalService.compareVersions(kbId));
     }
 
@@ -44,6 +49,7 @@ public class EvalController {
     /** 查询知识库的评估数据集 */
     @GetMapping("/{kbId}/dataset")
     public ApiResponse<List<EvalDataset>> listDataset(@PathVariable Long kbId) {
+        permissions.requireAdmin(kbId);
         return ApiResponse.ok(datasetRepository.findByKbId(kbId));
     }
 
@@ -52,6 +58,8 @@ public class EvalController {
     public ApiResponse<EvalDataset> addQuestion(
             @PathVariable Long kbId,
             @RequestBody EvalDatasetRequest req) {
+        permissions.requireAdmin(kbId);
+        validateEvidence(kbId, req.getExpectedChunkIds());
         EvalDataset item = new EvalDataset();
         item.setKbId(kbId);
         item.setQuestion(req.getQuestion());
@@ -67,8 +75,9 @@ public class EvalController {
             @PathVariable Long kbId,
             @PathVariable Long id,
             @RequestBody EvalDatasetRequest req) {
-        EvalDataset item = datasetRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("评估数据不存在"));
+        permissions.requireAdmin(kbId);
+        validateEvidence(kbId, req.getExpectedChunkIds());
+        EvalDataset item = scopedQuestion(kbId, id);
         if (req.getQuestion() != null) item.setQuestion(req.getQuestion());
         if (req.getExpectedAnswer() != null) item.setExpectedAnswer(req.getExpectedAnswer());
         if (req.getExpectedChunkIds() != null) item.setExpectedChunkIds(req.getExpectedChunkIds());
@@ -80,7 +89,8 @@ public class EvalController {
     public ApiResponse<Void> deleteQuestion(
             @PathVariable Long kbId,
             @PathVariable Long id) {
-        datasetRepository.deleteById(id);
+        permissions.requireAdmin(kbId);
+        datasetRepository.delete(scopedQuestion(kbId, id));
         return ApiResponse.ok(null);
     }
 
@@ -89,6 +99,7 @@ public class EvalController {
     /** 查询知识库下的所有 Chunk（只返回 id、docId、chunkIndex 和内容摘要） */
     @GetMapping("/{kbId}/chunks")
     public ApiResponse<List<ChunkSummary>> listChunks(@PathVariable Long kbId) {
+        permissions.requireAdmin(kbId);
         List<DocChunk> chunks = chunkRepository.findByKbId(kbId);
         List<ChunkSummary> summaries = chunks.stream().map(c -> {
             ChunkSummary s = new ChunkSummary();
@@ -102,6 +113,20 @@ public class EvalController {
             return s;
         }).toList();
         return ApiResponse.ok(summaries);
+    }
+
+    private EvalDataset scopedQuestion(Long kbId, Long id) {
+        return datasetRepository.findById(id).filter(item -> kbId.equals(item.getKbId()))
+                .orElseThrow(() -> BizException.notFound("评估数据不存在"));
+    }
+
+    private void validateEvidence(Long kbId, Long[] ids) {
+        if (ids == null || ids.length == 0) return;
+        if (java.util.Arrays.stream(ids).anyMatch(java.util.Objects::isNull)
+                || chunkRepository.findAllById(List.of(ids)).stream()
+                    .filter(c -> kbId.equals(c.getKbId())).count() != ids.length) {
+            throw BizException.badRequest("标注片段须唯一且属于当前知识库");
+        }
     }
 
     @Data

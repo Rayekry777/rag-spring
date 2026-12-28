@@ -20,7 +20,12 @@ public class DocxParser implements DocumentParser {
 
     @Override
     public ParseResult parse(InputStream inputStream, String fileName) {
-        try (XWPFDocument document = new XWPFDocument(inputStream)) {
+        byte[] bytes;
+        try {
+            bytes = inputStream.readAllBytes();
+            OfficeParser.check(bytes);
+        } catch (java.io.IOException e) { return ParseResult.failure("DOCX 文件损坏或超限"); }
+        try (XWPFDocument document = new XWPFDocument(new java.io.ByteArrayInputStream(bytes))) {
             List<ParseResult.PageContent> pages = new ArrayList<>();
             StringBuilder currentSection = new StringBuilder();
             String currentTitle = null;
@@ -38,7 +43,7 @@ public class DocxParser implements DocumentParser {
                             (style.startsWith("Heading") || style.startsWith("heading") ||
                              style.contains("标题"));
 
-                    if (isHeading && currentSection.length() > 200) {
+                    if (isHeading && !currentSection.isEmpty()) {
                         // 遇到新标题且当前节有内容，保存当前节
                         pages.add(ParseResult.PageContent.builder()
                                 .pageNum(++sectionCount)
@@ -46,9 +51,9 @@ public class DocxParser implements DocumentParser {
                                 .sectionTitle(currentTitle)
                                 .build());
                         currentSection = new StringBuilder();
-                        currentTitle = text;
+                        currentTitle = text.substring(0,Math.min(240,text.length()));
                     } else if (isHeading) {
-                        currentTitle = text;
+                        currentTitle = text.substring(0,Math.min(240,text.length()));
                     }
 
                     currentSection.append(text).append("\n");
@@ -59,7 +64,6 @@ public class DocxParser implements DocumentParser {
                     for (XWPFTableRow row : table.getRows()) {
                         List<String> cellTexts = row.getTableCells().stream()
                                 .map(XWPFTableCell::getText)
-                                .filter(t -> !t.isBlank())
                                 .toList();
                         if (!cellTexts.isEmpty()) {
                             tableText.append(String.join(" | ", cellTexts)).append("\n");

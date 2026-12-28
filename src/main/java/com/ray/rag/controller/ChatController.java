@@ -14,14 +14,12 @@ import com.ray.rag.service.StreamingRagService;
 import com.ray.rag.vo.RagVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.*;
 
 @RestController
 @RequestMapping("/api/v1/chat")
@@ -35,32 +33,20 @@ public class ChatController {
     private final ChatSessionRepository sessionRepository;
     private final ChatMessageRepository messageRepository;
 
-    // 专用线程池处理 SSE 推送（避免占用 Tomcat 线程池）
-    private final ExecutorService sseExecutor = Executors.newCachedThreadPool(
-            r -> {
-                Thread t = new Thread(r);
-                t.setName("sse-rag-" + t.getId());
-                t.setDaemon(true);
-                return t;
-            }
-    );
+    private final ExecutorService sseExecutor = new ThreadPoolExecutor(
+            0, 100, 30, TimeUnit.SECONDS, new SynchronousQueue<>(),
+            Thread.ofPlatform().daemon().name("rag-sse-", 0).factory(),
+            new ThreadPoolExecutor.AbortPolicy());
 
-    /**
-     * 流式问答接口（SSE）。
-     * 前端用 EventSource 接收：
-     *   const es = new EventSource('/api/v1/chat/stream?sessionId=xxx&kbIds=1,2&question=...')
-     */
-    @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter streamChat(
-            @RequestParam String question,
-            @RequestParam List<Long> kbIds,
-            @RequestParam(required = false) String sessionId) {
+    @jakarta.annotation.PreDestroy
+    void stopStreaming() { sseExecutor.shutdownNow(); }
 
+    SseEmitter startStream(String question, List<Long> kbIds, String sessionId, String mode) {
         // 校验权限
-        kbIds.forEach(permissionService::requireRead);
+        List<Long> scope = permissionService.authorizeQuery(question, kbIds);
 
         // 创建或获取会话
-        String sid = sessionService.getOrCreateSession(sessionId, kbIds);
+        String sid = sessionService.getOrCreateSession(sessionId, scope);
 
         SseEmitter emitter = new SseEmitter(60_000L);  // 60秒超时
 
@@ -69,12 +55,12 @@ public class ChatController {
         String currentDeptId = UserContext.getDepartmentId();
         String currentRole = UserContext.getRole();
 
-        sseExecutor.submit(() -> {
+        Runnable send = () -> {
             UserContext.set(currentUserId, currentDeptId, currentRole);
             try {
-                streamingRagService.streamQuery(question, kbIds, sid, emitter);
+                streamingRagService.streamQuery(question, scope, sid, emitter, WebController.Answer::from, mode);
             } catch (Exception e) {
-                log.error("[Chat] SSE 执行异常：{}", e.getMessage(), e);
+                log.error("[Chat] SSE 执行异常：{}", e.getClass().getSimpleName());
                 try {
                     emitter.send(SseEmitter.event()
                             .name("error")
@@ -84,8 +70,14 @@ public class ChatController {
             } finally {
                 UserContext.clear();
             }
-        });
-
+        };
+        try {
+            var future = sseExecutor.submit(send);
+            emitter.onTimeout(() -> future.cancel(true));
+            emitter.onError(error -> future.cancel(true));
+        } catch (RejectedExecutionException e) {
+            throw new com.ray.rag.exception.BizException(429, "流式请求过多，请稍后重试");
+        }
         return emitter;
     }
 
@@ -94,9 +86,9 @@ public class ChatController {
      */
     @PostMapping
     public RagVO syncChat(@RequestBody ChatDTO request) {
-        request.getKbIds().forEach(permissionService::requireRead);
-        String sid = sessionService.getOrCreateSession(request.getSessionId(), request.getKbIds());
-        return streamingRagService.syncQuery(request.getQuestion(), request.getKbIds(), sid);
+        var scope = permissionService.authorizeQuery(request.getQuestion(), request.getKbIds());
+        String sid = sessionService.getOrCreateSession(request.getSessionId(), scope);
+        return streamingRagService.syncQuery(request.getQuestion(), scope, sid,request.getMode());
     }
 
     /** 获取当前用户的会话列表（按最近活跃时间倒序） */
@@ -104,12 +96,13 @@ public class ChatController {
     public ApiResponse<List<ChatSession>> listSessions() {
         List<ChatSession> sessions = sessionRepository
                 .findByUserIdAndIsDeletedFalseOrderByLastActiveAtDesc(UserContext.getUserId());
-        return ApiResponse.ok(sessions);
+        return ApiResponse.ok(sessions.stream().filter(sessionService::visible).toList());
     }
 
     /** 获取指定会话的消息列表 */
     @GetMapping("/sessions/{sessionId}/messages")
     public ApiResponse<List<ChatMessage>> getMessages(@PathVariable String sessionId) {
+        sessionService.requireOwned(sessionId);
         return ApiResponse.ok(
                 messageRepository.findBySessionIdOrderByCreatedAtAsc(sessionId));
     }

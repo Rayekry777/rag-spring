@@ -3,6 +3,7 @@ package com.ray.rag.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.ray.rag.entity.ChatMessage;
+import com.ray.rag.exception.BizException;
 import com.ray.rag.entity.ChatSession;
 import com.ray.rag.repository.ChatMessageRepository;
 import com.ray.rag.repository.ChatSessionRepository;
@@ -16,6 +17,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+/** 按当前登录主体和创建时的知识库集合管理私有会话。 */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -24,6 +26,46 @@ public class ChatSessionService {
     private final ChatSessionRepository sessionRepository;
     private final ChatMessageRepository messageRepository;
     private final ObjectMapper objectMapper;
+    private final PermissionService permissions;
+    private final AccountService accounts;
+
+    /** 长请求不能沿用已失效的身份快照。 */
+    public void recheck(String sessionId) {
+        if (UserContext.getUserId() == null) throw new BizException(401, "登录已失效");
+        var actor = accounts.requireEnabled(UserContext.getUserId());
+        if (!java.util.Objects.equals(actor.department(), UserContext.getDepartmentId())
+                || !java.util.Objects.equals(actor.role(), UserContext.getRole())) {
+            throw new BizException(401, "账户权限已变更，请重新登录");
+        }
+        requireOwned(sessionId);
+    }
+
+    /** 读取历史、反馈和续聊前都必须再次校验属主及全部知识库。 */
+    public List<Long> requireOwned(String sessionId) {
+        var session = sessionRepository.findById(sessionId)
+                .filter(row -> Boolean.FALSE.equals(row.getIsDeleted()))
+                .orElseThrow(() -> BizException.notFound("会话不存在"));
+        if (UserContext.getUserId() == null || !UserContext.getUserId().equals(session.getUserId())) {
+            throw BizException.forbidden("无权访问该会话");
+        }
+        try {
+            var ids = objectMapper.readValue(session.getKbIds(), Long[].class);
+            return permissions.requireAll(java.util.Arrays.asList(ids));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException | NullPointerException e) {
+            throw BizException.forbidden("无法验证会话范围");
+        }
+    }
+
+    /** 不泄露撤权后保存在会话标题中的问题。 */
+    public boolean visible(ChatSession row) {
+        try {
+            requireOwned(row.getId());
+            return true;
+        } catch (BizException e) {
+            return false;
+        }
+    }
+
 
     /** 最多保留的历史轮数（超出后截断旧消息） */
     private static final int MAX_HISTORY_ROUNDS = 5;
@@ -34,10 +76,9 @@ public class ChatSessionService {
     @Transactional
     public String getOrCreateSession(String sessionId, List<Long> kbIds) {
         if (sessionId != null && !sessionId.isBlank()) {
-            sessionRepository.findById(sessionId).ifPresent(s -> {
-                s.setLastActiveAt(LocalDateTime.now());
-                sessionRepository.save(s);
-            });
+            if (!requireOwned(sessionId).equals(kbIds)) {
+                throw new BizException(409, "已有会话不能改变知识库范围");
+            }
             return sessionId;
         }
 
@@ -58,8 +99,9 @@ public class ChatSessionService {
      * 保存一轮对话（用户问题 + 助手回答）。
      */
     @Transactional
-    public void saveMessage(String sessionId, String question, String answer,
+    public Long saveMessage(String sessionId, String question, String answer,
                              String sourcesJson, int latencyMs) {
+        recheck(sessionId);
         // 保存用户消息
         ChatMessage userMsg = new ChatMessage();
         userMsg.setSessionId(sessionId);
@@ -81,10 +123,11 @@ public class ChatSessionService {
             s.setMessageCount(s.getMessageCount() + 2);
             s.setLastActiveAt(LocalDateTime.now());
             if (s.getTitle() == null && question.length() > 0) {
-                s.setTitle(question.substring(0, Math.min(50, question.length())));
+                s.setTitle(question.substring(0, question.offsetByCodePoints(0, Math.min(50, question.codePointCount(0, question.length())))));
             }
             sessionRepository.save(s);
         });
+        return assistantMsg.getId();
     }
 
     /**
@@ -92,6 +135,7 @@ public class ChatSessionService {
      * 最近 MAX_HISTORY_ROUNDS 轮，不含当前问题。
      */
     public List<ChatMessage> getHistory(String sessionId) {
+        requireOwned(sessionId);
         List<ChatMessage> all = messageRepository
                 .findBySessionIdOrderByCreatedAtAsc(sessionId);
 

@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Slf4j
 public class HybridRetrieverService {
+    private final ModelProfiles profiles;
 
     private final EmbeddingService embeddingService;
     private final DocChunkRepository chunkRepository;
@@ -32,80 +33,95 @@ public class HybridRetrieverService {
     @Value("${rag.retrieval.fulltext-top-k:20}")
     private int fulltextTopK;
 
-    /** RRF 平滑参数，通常取 60 */
-    private static final int RRF_K = 60;
+    @Value("${rag.retrieval.vector-min-score:0.30}")
+    private double vectorFloor;
 
-    /**
-     * 混合检索：向量检索 + 全文检索，RRF 融合排序。
-     *
-     * @param question 用户问题（原始，未向量化）
-     * @param kbIds    要查询的知识库 ID 列表
-     * @param topN     最终返回的 chunk 数量（RRF 排序后取 TopN）
-     * @return 按 RRF 分数排序的 chunk 列表（含分数信息）
-     */
-    public List<ScoredChunk> retrieve(String question, List<Long> kbIds, int topN) {
-        // Step 1：向量检索
-        float[] queryEmbedding = embeddingService.embed(question);
-        String embeddingStr = toVectorString(queryEmbedding);
-
-        List<DocChunk> vectorResults = kbIds.stream()
-                .flatMap(kbId -> chunkRepository.findByVectorSimilarity(kbId, embeddingStr, vectorTopK).stream())
-                .collect(Collectors.toList());
-
-        // Step 2：全文检索
-        String tsQuery = tsQueryBuilder.build(question);
-        List<DocChunk> fulltextResults = new ArrayList<>();
-        if (tsQuery != null) {
-            fulltextResults = kbIds.stream()
-                    .flatMap(kbId -> chunkRepository.findByFullTextSearch(kbId, tsQuery, fulltextTopK).stream())
-                    .collect(Collectors.toList());
-        }
-
-        log.debug("[HybridRetriever] 向量检索召回={}，全文检索召回={}",
-                vectorResults.size(), fulltextResults.size());
-
-        // Step 3：RRF 融合
-        List<ScoredChunk> merged = rrfMerge(vectorResults, fulltextResults);
-
-        // Step 4：取 TopN
-        List<ScoredChunk> topResults = merged.stream()
-                .limit(topN)
-                .collect(Collectors.toList());
-
-        log.info("[HybridRetriever] RRF 融合后 TopN={}，返回 {} 条", topN, topResults.size());
-        return topResults;
+    /** Compare cosine to its own floor before ranking. Never threshold a reciprocal rank. */
+    List<ScoredChunk> vector(String question,List<Long> ids) {
+        float[] query=embeddingService.embed(question);
+        return chunkRepository.findByVectorSimilarity(ids,toVectorString(query),vectorTopK,profiles.space()).stream()
+                .map(c -> new ScoredChunk(c, cosine(query,c.getEmbedding()),ScoreType.VECTOR))
+                .filter(c -> c.score()>=vectorFloor).toList();
     }
 
-    /**
-     * RRF 融合两路结果。
-     * 去重：同一个 chunk 出现在两路结果中时，分数累加。
-     */
-    private List<ScoredChunk> rrfMerge(List<DocChunk> vectorList, List<DocChunk> fulltextList) {
-        // key: chunkId → RRF 分数
-        Map<Long, Double> scoreMap = new LinkedHashMap<>();
-        Map<Long, DocChunk> chunkMap = new HashMap<>();
-
-        // 向量检索结果计分
-        for (int rank = 0; rank < vectorList.size(); rank++) {
-            DocChunk chunk = vectorList.get(rank);
-            double rrfScore = 1.0 / (RRF_K + rank + 1);
-            scoreMap.merge(chunk.getId(), rrfScore, Double::sum);
-            chunkMap.put(chunk.getId(), chunk);
+    static double cosine(float[] a,float[] b) {
+        if (b==null || a.length!=b.length) return -1;
+        double dot=0,x=0,y=0;
+        for (int i=0;i<a.length;i++) {
+            dot+=(double)a[i]*b[i];
+            x+=(double)a[i]*a[i];
+            y+=(double)b[i]*b[i];
         }
+        return x*y==0 ? -1 : dot/Math.sqrt(x*y);
+    }
 
-        // 全文检索结果计分（累加）
-        for (int rank = 0; rank < fulltextList.size(); rank++) {
-            DocChunk chunk = fulltextList.get(rank);
-            double rrfScore = 1.0 / (RRF_K + rank + 1);
-            scoreMap.merge(chunk.getId(), rrfScore, Double::sum);
-            chunkMap.put(chunk.getId(), chunk);
+    public List<ScoredChunk> retrieve(String question,List<Long> ids,int limit) {
+        return retrieve(question,ids,limit,false,new ArrayList<>());
+    }
+
+    public List<ScoredChunk> retrieve(String question,List<Long> ids,int limit,boolean vectorOnly,List<String> steps) {
+        var codes=TsQueryBuilder.codes(question);
+        String query=codes.isEmpty()?tsQueryBuilder.build(question):String.join(" | ",codes);
+        List<DocChunk> lexical=vectorOnly || query==null ? List.of()
+                :chunkRepository.findByFullTextSearch(ids,query,fulltextTopK,profiles.space());
+        if (!vectorOnly) steps.add("keyword");
+        List<ScoredChunk> dense;
+        try {
+            dense=vector(question,ids);
+            steps.add("vector");
+        } catch (RuntimeException e) {
+            if (lexical.isEmpty() || e instanceof org.springframework.dao.DataAccessException) throw e;
+            steps.add("vector_failed");
+            dense=List.of();
         }
+        if (vectorOnly) return dense.stream().limit(limit).toList();
+        steps.add("rrf");
+        List<List<DocChunk>> rankings=new ArrayList<>(List.of(dense.stream().map(ScoredChunk::chunk).toList(),lexical));
+        if (!codes.isEmpty() && !lexical.isEmpty()) {
+            steps.add("identifier");
+            rankings.add(lexical);
+            var specific = specificMatches(codes, lexical);
+            if (!specific.isEmpty()) {
+                rankings.add(specific);
+                steps.add("specific_identifier");
+            }
+        }
+        return fuse(rankings,limit);
+    }
 
-        // 按 RRF 分数降序排列
-        return scoreMap.entrySet().stream()
-                .sorted(Map.Entry.<Long, Double>comparingByValue().reversed())
-                .map(e -> new ScoredChunk(chunkMap.get(e.getKey()), e.getValue()))
-                .collect(Collectors.toList());
+    // Repeated product codes in headers should not drown out a specific release number.
+    static List<DocChunk> specificMatches(Set<String> codes, List<DocChunk> hits) {
+        if (codes.size() < 2) return List.of();
+        Map<String, List<DocChunk>> matches = new HashMap<>();
+        for (var hit : hits) {
+            var terms = new HashSet<>(Arrays.asList(Objects.toString(hit.getSearchText(), "").split(" ")));
+            for (var code : codes) {
+                if (terms.contains(code)) matches.computeIfAbsent(code, k -> new ArrayList<>()).add(hit);
+            }
+        }
+        var sizes = matches.values().stream().mapToInt(List::size).summaryStatistics();
+        if (sizes.getCount() < 2 || sizes.getMin() == sizes.getMax()) return List.of();
+        var selected = new HashSet<Long>();
+        matches.values().stream().filter(rows -> rows.size() == sizes.getMin())
+                .forEach(rows -> rows.forEach(row -> selected.add(row.getId())));
+        return hits.stream().filter(row -> selected.contains(row.getId())).toList();
+    }
+
+    static List<ScoredChunk> fuse(List<List<DocChunk>> rankings,int limit) {
+        Map<Long,Double> scores=new HashMap<>();
+        Map<Long,DocChunk> chunks=new HashMap<>();
+        for (var list:rankings) {
+            Set<Long> seen=new HashSet<>();
+            for (int i=0;i<list.size();i++) {
+                var chunk=list.get(i);
+                if (!seen.add(chunk.getId())) continue;
+                scores.merge(chunk.getId(),1d/(61+i),Double::sum);
+                chunks.put(chunk.getId(),chunk);
+            }
+        }
+        return scores.entrySet().stream()
+                .sorted(Map.Entry.<Long,Double>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                .map(e->new ScoredChunk(chunks.get(e.getKey()),e.getValue())).limit(limit).toList();
     }
 
     private String toVectorString(float[] embedding) {
@@ -119,7 +135,10 @@ public class HybridRetrieverService {
     }
 
     /** 带分数的 Chunk 包装类 */
-    public record ScoredChunk(DocChunk chunk, double score) {
+    public enum ScoreType { RRF, RERANK, VECTOR }
+
+    public record ScoredChunk(DocChunk chunk, double score, ScoreType scoreType) {
+        public ScoredChunk(DocChunk chunk, double score) { this(chunk, score, ScoreType.RRF); }
         public Long id() { return chunk.getId(); }
         public String content() { return chunk.getContent(); }
     }

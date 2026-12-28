@@ -31,19 +31,22 @@ public class EmbeddingService {
      * 自身代理引用——用于内部调用走 AOP 代理（@Retryable / @Recover 才会生效）。
      * 必须用 @Lazy，否则会形成构造期循环依赖（自己构造时拿不到自己）。
      */
+    private final ModelProfiles profiles;
     private final EmbeddingService self;
 
     public EmbeddingService(EmbeddingModel embeddingModel,
                             StringRedisTemplate redisTemplate,
                             TokenMetrics tokenMetrics,
-                            @Lazy EmbeddingService self) {
+                            @Lazy EmbeddingService self, ModelProfiles profiles) {
+        this.profiles = profiles;
         this.embeddingModel = embeddingModel;
         this.redisTemplate = redisTemplate;
         this.tokenMetrics = tokenMetrics;
         this.self = self;
     }
 
-    private static final String CACHE_PREFIX = "emb:v1:";
+    @Value("${spring.ai.openai.embedding.options.dimensions:1024}")
+    private int dimensions;
 
     @Value("${rag.cache.embedding-ttl:7d}")
     private Duration embeddingTtl;
@@ -134,6 +137,7 @@ public class EmbeddingService {
             int end = Math.min(start + BATCH_SIZE, texts.size());
             List<String> batch = texts.subList(start, end);
 
+            if (profiles.local()) { result.addAll(profiles.embed(batch)); continue; }
             long batchStart = System.currentTimeMillis();
             EmbeddingResponse response = embeddingModel.call(
                     new EmbeddingRequest(batch, null));
@@ -151,9 +155,14 @@ public class EmbeddingService {
 
             // 按顺序提取向量
             // Spring AI 1.1.x：Embedding.getOutput() 返回 float[]
-            response.getResults().stream()
-                    .sorted(Comparator.comparingInt(r -> r.getIndex()))
-                    .forEach(r -> result.add(r.getOutput()));
+            var ordered = response.getResults().stream()
+                    .sorted(Comparator.comparingInt(r -> r.getIndex())).toList();
+            if (ordered.size()!=batch.size()) throw new IllegalArgumentException("embedding count");
+            for (int i=0;i<ordered.size();i++) {
+                var item = ordered.get(i);
+                if (item.getIndex()!=i) throw new IllegalArgumentException("embedding order");
+                result.add(validateVector(item.getOutput()));
+            }
 
             log.debug("[Embedding] 批次{}/{}，size={}，耗时={}ms",
                     start / BATCH_SIZE + 1,
@@ -187,19 +196,13 @@ public class EmbeddingService {
     }
 
     private String buildCacheKey(String text) {
-        // 用内容的 MD5 作为缓存 Key，避免 Key 过长
-        return CACHE_PREFIX + toMd5(text);
-    }
-
-    private String toMd5(String text) {
+        String input = profiles.space() + "\n" + text;
         try {
-            var md = java.security.MessageDigest.getInstance("MD5");
-            byte[] hash = md.digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            for (byte b : hash) sb.append(String.format("%02x", b));
-            return sb.toString();
-        } catch (Exception e) {
-            return String.valueOf(text.hashCode());
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            return "rag-java:emb:v2:" + java.util.HexFormat.of().formatHex(
+                    digest.digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -224,7 +227,12 @@ public class EmbeddingService {
         for (int i = 0; i < parts.length; i++) {
             vector[i] = Float.parseFloat(parts[i]);
         }
-        return vector;
+        return validateVector(vector);
     }
 
+    private float[] validateVector(float[] vector) {
+        if (vector.length!=dimensions) throw new IllegalArgumentException("embedding dimension");
+        for (var v:vector) if (!Float.isFinite(v)) throw new IllegalArgumentException("embedding value");
+        return vector;
+    }
 }

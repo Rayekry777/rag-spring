@@ -22,8 +22,6 @@ public class EvalService {
 
     private final EvalDatasetRepository datasetRepository;
     private final EvalResultRepository resultRepository;
-    private final EnhancedRetrieverService retriever;
-    private final RerankerService rerankerService;
     private final HallucinationChecker hallucinationChecker;
     private final StreamingRagService ragService;
 
@@ -72,7 +70,7 @@ public class EvalService {
 
         double hitRate = questions.isEmpty() ? 0 : (double) hits / questions.size();
         double mrrScore = questions.isEmpty() ? 0 : mrr / questions.size();
-        double avgFaithfulness = evalCount == 0 ? 0 : totalFaithfulness / evalCount;
+        Double avgFaithfulness = evalCount == 0 ? null : totalFaithfulness / evalCount;
 
         EvalReport report = EvalReport.builder()
                 .kbId(kbId)
@@ -94,11 +92,8 @@ public class EvalService {
     }
 
     private EvalResult evaluateOne(EvalDataset question, Long kbId, String evalVersion) {
-        // 执行检索
-        List<HybridRetrieverService.ScoredChunk> candidates =
-                retriever.retrieveWithHyde(question.getQuestion(), List.of(kbId), 20);
-        List<HybridRetrieverService.ScoredChunk> reranked =
-                rerankerService.rerank(question.getQuestion(), candidates, 10);
+        var run = ragService.evaluate(question.getQuestion(), List.of(kbId), question.getExpectedAnswer() != null);
+        var reranked = run.evidence();
 
         // 计算 Hit Rate 和 MRR
         Long[] expectedChunkIds = question.getExpectedChunkIds();
@@ -106,7 +101,7 @@ public class EvalService {
         int rank = 0;
 
         if (expectedChunkIds != null && expectedChunkIds.length > 0) {
-            Set<Long> expected = Set.of(expectedChunkIds);
+            Set<Long> expected = new HashSet<>(Arrays.asList(expectedChunkIds));
             for (int i = 0; i < reranked.size(); i++) {
                 if (expected.contains(reranked.get(i).id())) {
                     hit = true;
@@ -117,21 +112,9 @@ public class EvalService {
         }
 
         // 生成回答并评估忠实性（仅对有参考答案的题跑；标准问题集内每题都评）
-        String actualAnswer = null;
+        String actualAnswer = run.answer() == null ? null : run.answer().getAnswer();
         Double faithfulness = null;
-
-        if (question.getExpectedAnswer() != null) {
-            // 每题用一次性会话 ID：syncQuery 会注入会话历史（见流式那节），
-            // 复用同一个 "eval-session" 会把前一题的问答当历史带进来，污染评估结果。
-            // 注意：kb_chat_message.session_id 列是 VARCHAR(36)，
-            // 之前用 "eval-" + UUID 会超长导致 saveMessage 插入失败（评估全 0 的根因），
-            // 因此这里用纯 UUID（36 位）作为一次性会话 ID。
-            String evalSessionId = UUID.randomUUID().toString();
-            RagVO response = ragService.syncQuery(
-                    question.getQuestion(), List.of(kbId), evalSessionId);
-            actualAnswer = response.getAnswer();
-
-            // 忠实性检测：用 rerank 后的 Top 结果做 context，尽量贴近生成时实际用到的上下文
+        if (run.answer() != null && !run.answer().isNotFound()) {
             String context = reranked.stream()
                     .limit(5)
                     .map(HybridRetrieverService.ScoredChunk::content)

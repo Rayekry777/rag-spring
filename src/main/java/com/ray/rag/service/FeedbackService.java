@@ -3,7 +3,7 @@ package com.ray.rag.service;
 import com.ray.rag.entity.*;
 import com.ray.rag.eval.entity.AnswerFeedback;
 import com.ray.rag.eval.service.AnswerFeedbackRepository;
-import com.ray.rag.eval.service.EvalDatasetRepository;
+import com.ray.rag.exception.BizException;
 import com.ray.rag.repository.*;
 import com.ray.rag.security.UserContext;
 import lombok.RequiredArgsConstructor;
@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/** 对当前用户有权阅读的回答记录评价。 */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -18,7 +19,7 @@ public class FeedbackService {
 
     private final AnswerFeedbackRepository feedbackRepository;
     private final ChatMessageRepository messageRepository;
-    private final EvalDatasetRepository datasetRepository;
+    private final ChatSessionService sessions;
 
     /**
      * 提交用户反馈（点赞/点踩）。
@@ -27,7 +28,9 @@ public class FeedbackService {
     @Transactional
     public void submitFeedback(Long messageId, int feedback, String comment) {
         ChatMessage message = messageRepository.findById(messageId)
-                .orElseThrow(() -> new RuntimeException("消息不存在"));
+                .orElseThrow(() -> BizException.notFound("消息不存在"));
+        sessions.requireOwned(message.getSessionId());
+        if (!"ASSISTANT".equals(message.getRole())) throw BizException.badRequest("仅支持对回答反馈");
 
         // 同一用户对同一消息只保留一条反馈，重复提交则覆盖
         Long userId = UserContext.getUserId();

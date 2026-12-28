@@ -37,11 +37,8 @@ public class SourceBuilder {
         // 解析被引用的 chunk 索引（1-based）
         Set<Integer> citedIndices = citationParser.extractCitedIndices(answer);
 
-        // 如果模型没有标注引用（或标注不完整），把所有 chunk 都列为来源
-        if (citedIndices.isEmpty()) {
-            log.debug("[SourceBuilder] 模型未标注引用，使用所有 chunk 作为来源");
-            citedIndices = new LinkedHashSet<>();
-            for (int i = 1; i <= chunks.size(); i++) citedIndices.add(i);
+        if (citedIndices.isEmpty() || citedIndices.stream().anyMatch(i -> i < 1 || i > chunks.size())) {
+            return List.of();
         }
 
         // 批量查询文档信息（避免 N+1 查询）
@@ -59,13 +56,19 @@ public class SourceBuilder {
             HybridRetrieverService.ScoredChunk sc = chunks.get(idx - 1);
             KbDocument doc = docMap.get(sc.chunk().getDocId());
 
+            if (doc == null || Boolean.TRUE.equals(doc.getIsDeleted())
+                    || !Objects.equals(doc.getVersion(), sc.chunk().getDocVersion())
+                    || !Objects.equals(doc.getKbId(), sc.chunk().getKbId())) return List.of();
             sources.add(RagVO.Source.builder()
+                    .reference(idx)
+                    .documentVersion(doc.getVersion())
+                    .scoreType(sc.scoreType().name())
                     .chunkId(sc.id())
                     .docId(sc.chunk().getDocId())
-                    .docName(doc != null ? doc.getFileName() : "未知文档")
+                    .docName(doc.getFileName())
                     .pageNum(sc.chunk().getPageNum())
                     .sectionTitle(sc.chunk().getSectionTitle())
-                    .excerpt(sc.content().substring(0, Math.min(200, sc.content().length())))
+                    .excerpt(sc.content().substring(0, sc.content().offsetByCodePoints(0, Math.min(512, sc.content().codePointCount(0, sc.content().length())))))
                     .score(sc.score())
                     .build());
         }

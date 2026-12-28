@@ -30,7 +30,7 @@ public class HallucinationChecker {
      */
     public record FaithfulnessResult(
             boolean isFaithful,
-            double score,           // 0.0 ~ 1.0，越高越忠实
+            Double score,           // 0.0 ~ 1.0，越高越忠实
             String reason           // 判断理由
     ) {}
 
@@ -72,31 +72,27 @@ public class HallucinationChecker {
             return parseResult(response);
 
         } catch (Exception e) {
-            log.warn("[HallucinationChecker] 检测失败，默认通过：{}", e.getMessage());
-            return new FaithfulnessResult(true, 0.5, "检测失败，默认通过");
+            log.warn("[HallucinationChecker] 检测失败，本次未评判。原因类型={}", e.getClass().getSimpleName());
+            return new FaithfulnessResult(false, null, "未评判");
         }
     }
 
     private FaithfulnessResult parseResult(String response) {
-        double score = 0.5;
-        boolean faithful = true;
+        Double score = null;
+        Boolean faithful = null;
         String reason = "";
-
-        String[] lines = response.split("\n");
-        for (String line : lines) {
+        for (String line : response.lines().map(String::strip).toList()) {
             if (line.startsWith("忠实性分数：")) {
-                try {
-                    String numStr = line.replace("忠实性分数：", "").replaceAll("[^0-9]", "").strip();
-                    score = Double.parseDouble(numStr) / 10.0;
-                } catch (NumberFormatException ignored) {}
+                String value = line.substring("忠实性分数：".length()).strip();
+                if (value.matches("10|[0-9]")) score = Integer.parseInt(value) / 10.0;
             } else if (line.startsWith("是否忠实：")) {
-                String value = line.replace("是否忠实：", "").strip();
-                faithful = "是".equals(value);
+                String value = line.substring("是否忠实：".length()).strip();
+                if (value.equals("是") || value.equals("否")) faithful = value.equals("是");
             } else if (line.startsWith("理由：")) {
-                reason = line.replace("理由：", "").strip();
+                reason = line.substring("理由：".length()).strip();
             }
         }
-
+        if (score == null || faithful == null) return new FaithfulnessResult(false, null, "未评判");
         return new FaithfulnessResult(faithful, score, reason);
     }
 }

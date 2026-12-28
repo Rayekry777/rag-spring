@@ -78,7 +78,7 @@ public class ContextTrimmerService {
                     truncatedChunk.setDocVersion(sc.chunk().getDocVersion());
 
                     selected.add(new HybridRetrieverService.ScoredChunk(
-                            truncatedChunk, sc.score()));
+                            truncatedChunk, sc.score(), sc.scoreType()));
                     usedTokens += countTokens(truncated);
                 }
                 break;

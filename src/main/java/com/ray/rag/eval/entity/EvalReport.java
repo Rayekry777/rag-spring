@@ -18,7 +18,7 @@ public class EvalReport {
     private long hitCount;
     private double hitRate;
     private double mrr;
-    private double avgFaithfulness;
+    private Double avgFaithfulness;
     private LocalDateTime evalAt;
 
     public String summary() {

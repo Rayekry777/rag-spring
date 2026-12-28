@@ -3,7 +3,6 @@ package com.ray.rag.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -22,11 +21,9 @@ public class QueryRewriterService {
 
     /**
      * HyDE：生成假设性回答，用于向量检索。
-     * 缓存：相同问题的假设回答缓存 10 分钟，避免重复调模型。
+     * 不跨用户复用由问题生成的内容。
      */
-    @Cacheable(value = "hyde-cache", key = "#question.hashCode()")
     public String generateHypotheticalAnswer(String question) {
-        log.debug("[QueryRewriter] HyDE 生成假设回答：{}", question);
 
         String prompt = """
                 请根据以下问题，生成一个简洁的假设性回答（2-4句话）。
@@ -41,7 +38,6 @@ public class QueryRewriterService {
                     .user(prompt)
                     .call()
                     .content();
-            log.debug("[QueryRewriter] HyDE 结果：{}", hypothetical);
 
             int genTokens = contextTrimmer.countTokens(hypothetical);
             tokenMetrics.recordGenerationTokens(genTokens);
@@ -49,7 +45,7 @@ public class QueryRewriterService {
             return hypothetical;
         } catch (Exception e) {
             // HyDE 失败不影响主流程，降级返回原始问题
-            log.warn("[QueryRewriter] HyDE 生成失败，使用原始问题：{}", e.getMessage());
+            log.warn("[QueryRewriter] HyDE 生成失败，使用原始问题：{}", e.getClass().getSimpleName());
             return question;
         }
     }
@@ -59,7 +55,6 @@ public class QueryRewriterService {
      * 返回的列表包含原始问题 + 扩展问题。
      */
     public List<String> expandQuery(String question) {
-        log.debug("[QueryRewriter] 多路扩展：{}", question);
 
         String prompt = """
                 请将以下问题改写成3个不同表达方式的查询，要求：
@@ -88,11 +83,10 @@ public class QueryRewriterService {
                     .limit(3)
                     .forEach(queries::add);
 
-            log.debug("[QueryRewriter] 扩展结果：{}", queries);
             return queries;
 
         } catch (Exception e) {
-            log.warn("[QueryRewriter] 查询扩展失败，使用原始问题：{}", e.getMessage());
+            log.warn("[QueryRewriter] 查询扩展失败，使用原始问题：{}", e.getClass().getSimpleName());
             return List.of(question);
         }
     }

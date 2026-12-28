@@ -1,56 +1,43 @@
 package com.ray.rag.service;
 
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import java.util.*;
+import java.util.regex.Pattern;
 
-import java.util.Arrays;
-import java.util.List;
-import java.util.stream.Collectors;
-
-/**
- * 将用户查询转换为 PostgreSQL tsquery 格式。
- *
- * 简单实现：按空格和常见分隔符切分，提取有意义的词。
- * 生产中可以接入 jieba 等中文分词工具效果更好。
- *
- * 不单独暴露 HTTP，由下面的 HybridRetrieverService 注入使用即可。
- */
+/** Query and index share bounded CJK bigrams and punctuation-free identifier tokens. */
 @Component
-@Slf4j
 public class TsQueryBuilder {
+    private static final Pattern TOKEN = Pattern.compile("[a-z0-9]+(?:[_.-][a-z0-9]+)*|[一-鿿]+");
+    private static final Set<String> STOP = Set.of("多少","什么","如何","请问","哪些","怎么","是否",
+            "哪个","的是","是谁","的有","the","are","what","how","is","of","and","to");
 
-    // 停用词（这些词在全文检索中无意义）
-    private static final List<String> STOP_WORDS = List.of(
-            "的", "了", "是", "在", "有", "和", "与", "或", "这", "那",
-            "什么", "怎么", "如何", "为什么", "哪些", "怎样", "请问",
-            "a", "an", "the", "is", "are", "what", "how"
-    );
-
-    /**
-     * 将问题转为 tsquery 格式。
-     * 例如："API 限流策略是什么" → "API & 限流 & 策略"
-     */
-    public String build(String query) {
-        if (query == null || query.isBlank()) return null;
-
-        // 按空格、标点切分
-        String[] tokens = query.split("[\\s\\p{P}]+");
-
-        List<String> keywords = Arrays.stream(tokens)
-                .map(String::strip)
-                .filter(t -> !t.isBlank())
-                .filter(t -> t.length() >= 2)              // 过滤单字符
-                .filter(t -> !STOP_WORDS.contains(t.toLowerCase()))
-                .collect(Collectors.toList());
-
-        if (keywords.isEmpty()) {
-            // 降级：取整个查询的前20字符
-            keywords = List.of(query.substring(0, Math.min(20, query.length())));
+    public static Set<String> codes(String text) {
+        var codes = new LinkedHashSet<String>();
+        var match = TOKEN.matcher(text.toLowerCase(Locale.ROOT));
+        while (match.find() && codes.size()<16) {
+            String s=match.group();
+            if (s.length()<=80 && s.matches(".*[0-9].*") && (s.matches(".*[a-z].*") || s.length()>=4))
+                codes.add(s.replaceAll("[-_.]",""));
         }
+        return codes;
+    }
 
-        // 用 & 连接（AND 查询），至少含所有关键词
-        String tsQuery = String.join(" & ", keywords);
-        log.debug("[TsQuery] query='{}' → tsQuery='{}'", query, tsQuery);
-        return tsQuery;
+    static Set<String> terms(String text) {
+        var out = new LinkedHashSet<>(codes(text));
+        var match = TOKEN.matcher(text.toLowerCase(Locale.ROOT));
+        while (match.find() && out.size()<4096) {
+            String s=match.group();
+            if (s.charAt(0)>127) {
+                for(int i=1;i<s.length() && out.size()<4096;i++) out.add(s.substring(i-1,i+1));
+            } else if (s.length()>=2 && s.length()<=80) out.add(s.replaceAll("[-_.]",""));
+        }
+        out.removeAll(STOP);
+        return out;
+    }
+
+    public String build(String query) {
+        if (query==null) return null;
+        String ts=String.join(" | ",terms(query).stream().limit(48).toList());
+        return ts.isBlank()?null:ts;
     }
 }
