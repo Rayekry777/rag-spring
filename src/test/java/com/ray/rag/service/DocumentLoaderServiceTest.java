@@ -31,7 +31,7 @@ class DocumentLoaderServiceTest {
         loaderService = new DocumentLoaderService(List.of(
                 new TxtParser(),
                 new MarkdownParser(),
-                new PdfParser(),
+                new PdfParser(org.mockito.Mockito.mock(VisionService.class)),
                 new DocxParser()
         ));
     }

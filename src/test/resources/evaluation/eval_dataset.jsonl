@@ -1,0 +1,50 @@
+{"question": "员工每年有几天年假？", "document_key": "hr", "answerable": true, "category": "factual", "reference_answer": "员工每年享受十天带薪年假。", "history": []}
+{"question": "年假应该提前多久申请？", "document_key": "hr", "answerable": true, "category": "factual", "reference_answer": "年假应至少提前三个工作日申请。", "history": []}
+{"question": "试用期有多长？", "document_key": "hr", "answerable": true, "category": "factual", "reference_answer": "试用期为三个月。", "history": []}
+{"question": "每周可以远程办公几天？", "document_key": "hr", "answerable": true, "category": "factual", "reference_answer": "每周最多远程办公两天。", "history": []}
+{"question": "正常工作时间是什么？", "document_key": "hr", "answerable": true, "category": "factual", "reference_answer": "正常工作时间为九点半至十八点半。", "history": []}
+{"question": "午休安排在什么时候？", "document_key": "hr", "answerable": true, "category": "factual", "reference_answer": "午休时间为十二点至十三点。", "history": []}
+{"question": "年度学习预算是多少？", "document_key": "hr", "answerable": true, "category": "factual", "reference_answer": "每位员工年度学习预算为三千元。", "history": []}
+{"question": "办公设备损坏应该找谁？", "document_key": "hr", "answerable": true, "category": "factual", "reference_answer": "办公设备报修统一提交给服务台。", "history": []}
+{"question": "入职培训需要何时完成？", "document_key": "hr", "answerable": true, "category": "factual", "reference_answer": "入职培训应在到岗后五个工作日内完成。", "history": []}
+{"question": "申请病假需要什么材料？", "document_key": "hr", "answerable": true, "category": "factual", "reference_answer": "申请病假需要提供医疗证明。", "history": []}
+{"question": "本地开发使用什么 Python 版本？", "document_key": "engineering", "answerable": true, "category": "factual", "reference_answer": "本项目本地开发基线为 Python 3.11，兼容 3.12 和 3.13。", "history": []}
+{"question": "数据库使用什么版本？", "document_key": "engineering", "answerable": true, "category": "factual", "reference_answer": "测试数据库使用 PostgreSQL 18 和 pgvector 扩展。", "history": []}
+{"question": "RRF 是什么？", "document_key": "engineering", "answerable": true, "category": "terminology", "reference_answer": "RRF 是 Reciprocal Rank Fusion，按照名次倒数融合多路检索结果。", "history": []}
+{"question": "默认分块长度是多少？", "document_key": "engineering", "answerable": true, "category": "factual", "reference_answer": "默认分块长度为五百一十二个估算 Token。", "history": []}
+{"question": "相邻分块重叠多少？", "document_key": "engineering", "answerable": true, "category": "factual", "reference_answer": "默认相邻分块重叠六十四个估算 Token。", "history": []}
+{"question": "RRF 的平滑参数是多少？", "document_key": "engineering", "answerable": true, "category": "factual", "reference_answer": "RRF 的平滑参数为六十。", "history": []}
+{"question": "精排最多保留多少条？", "document_key": "engineering", "answerable": true, "category": "factual", "reference_answer": "精排默认最多保留五条结果。", "history": []}
+{"question": "支持哪些文档格式？", "document_key": "engineering", "answerable": true, "category": "factual", "reference_answer": "支持 PDF、DOCX、Markdown 和 TXT 四类文档。", "history": []}
+{"question": "上下文需要预留多少余量？", "document_key": "engineering", "answerable": true, "category": "factual", "reference_answer": "上下文窗口预留百分之十五作为估算余量。", "history": []}
+{"question": "Windows 后台任务使用什么执行池？", "document_key": "engineering", "answerable": true, "category": "factual", "reference_answer": "Windows 的 Celery Worker 使用 solo 执行池。", "history": []}
+{"question": "资料分为哪些密级？", "document_key": "security", "answerable": true, "category": "factual", "reference_answer": "演示资料分为公开、内部和机密三个等级。", "history": []}
+{"question": "API 密钥保存在哪里？", "document_key": "security", "answerable": true, "category": "factual", "reference_answer": "API 密钥保存在本地 .env 文件或外部环境变量中，不得提交 Git。", "history": []}
+{"question": "共享 Redis 可以清库吗？", "document_key": "security", "answerable": true, "category": "factual", "reference_answer": "共享 Redis 严禁执行 FLUSHDB 和 FLUSHALL。", "history": []}
+{"question": "Python 项目的 Redis 键前缀是什么？", "document_key": "security", "answerable": true, "category": "factual", "reference_answer": "Python 项目 Redis 键统一使用 rag-python: 前缀。", "history": []}
+{"question": "下载文档需要什么权限？", "document_key": "security", "answerable": true, "category": "factual", "reference_answer": "下载文档需要目标知识库的 READ 或更高权限。", "history": []}
+{"question": "修改文档需要什么权限？", "document_key": "security", "answerable": true, "category": "factual", "reference_answer": "修改文档需要目标知识库的 WRITE 或更高权限。", "history": []}
+{"question": "管理授权需要什么权限？", "document_key": "security", "answerable": true, "category": "factual", "reference_answer": "管理知识库授权需要 ADMIN 权限或知识库所有者身份。", "history": []}
+{"question": "管理员能读取其他人的会话吗？", "document_key": "security", "answerable": true, "category": "factual", "reference_answer": "管理员也不能绕过用户私有会话的归属检查。", "history": []}
+{"question": "停用账号后登录还有效吗？", "document_key": "security", "answerable": true, "category": "factual", "reference_answer": "账号停用后，后续请求重新检查账号状态并拒绝访问。", "history": []}
+{"question": "软删除后会自动物理删除原文件吗？", "document_key": "security", "answerable": true, "category": "factual", "reference_answer": "软删除不自动物理删除原文件，对象留存清理由显式管理流程处理。", "history": []}
+{"question": "费用应在多久内提交报销？", "document_key": "finance", "answerable": true, "category": "factual", "reference_answer": "费用发生后十五个自然日内提交报销。", "history": []}
+{"question": "电子发票要提交什么文件？", "document_key": "finance", "answerable": true, "category": "factual", "reference_answer": "电子发票需提交原始电子文件。", "history": []}
+{"question": "住宿报销上限是多少？", "document_key": "finance", "answerable": true, "category": "factual", "reference_answer": "演示住宿报销上限为每晚五百元。", "history": []}
+{"question": "火车票的标准席别是什么？", "document_key": "finance", "answerable": true, "category": "factual", "reference_answer": "火车票标准席别为二等座。", "history": []}
+{"question": "机票的标准舱位是什么？", "document_key": "finance", "answerable": true, "category": "factual", "reference_answer": "机票标准舱位为经济舱。", "history": []}
+{"question": "项目费用由谁审批？", "document_key": "finance", "answerable": true, "category": "factual", "reference_answer": "项目费用由对应项目负责人审批。", "history": []}
+{"question": "出差申请需要提前多久？", "document_key": "finance", "answerable": true, "category": "factual", "reference_answer": "出差申请应至少提前三个工作日提交。", "history": []}
+{"question": "报销单以什么货币计价？", "document_key": "finance", "answerable": true, "category": "factual", "reference_answer": "报销单统一以人民币计价。", "history": []}
+{"question": "同一张发票可以重复提交吗？", "document_key": "finance", "answerable": true, "category": "factual", "reference_answer": "同一张发票不得重复提交报销。", "history": []}
+{"question": "报销制度的问题向谁咨询？", "document_key": "finance", "answerable": true, "category": "factual", "reference_answer": "报销制度的问题统一咨询财务助理。", "history": []}
+{"question": "公司上一年度营业收入是多少？", "document_key": null, "answerable": false, "category": "unanswerable", "reference_answer": "资料未提供，应该拒答。", "history": []}
+{"question": "下周五的实时天气怎么样？", "document_key": null, "answerable": false, "category": "unanswerable", "reference_answer": "资料未提供，应该拒答。", "history": []}
+{"question": "总经理的私人手机号码是多少？", "document_key": null, "answerable": false, "category": "unanswerable", "reference_answer": "资料未提供，应该拒答。", "history": []}
+{"question": "今年全球人口精确到个位是多少？", "document_key": null, "answerable": false, "category": "unanswerable", "reference_answer": "资料未提供，应该拒答。", "history": []}
+{"question": "这家公司的股票明天会涨多少？", "document_key": null, "answerable": false, "category": "unanswerable", "reference_answer": "资料未提供，应该拒答。", "history": []}
+{"question": "那要提前多久申请？", "document_key": "hr", "answerable": true, "category": "followup", "reference_answer": "年假应该提前三个工作日申请。", "history": [{"role": "USER", "content": "年假有几天？"}, {"role": "ASSISTANT", "content": "每年十天。"}]}
+{"question": "那它的平滑参数是多少？", "document_key": "engineering", "answerable": true, "category": "followup", "reference_answer": "RRF 的平滑参数为六十。", "history": [{"role": "USER", "content": "RRF 是什么？"}, {"role": "ASSISTANT", "content": "它按照名次倒数融合多路检索。"}]}
+{"question": "那管理员可以绕过吗？", "document_key": "security", "answerable": true, "category": "followup", "reference_answer": "管理员不能绕过用户私有会话的归属检查。", "history": [{"role": "USER", "content": "会话历史属于谁？"}, {"role": "ASSISTANT", "content": "会话历史属于创建会话的用户。"}]}
+{"question": "那标准舱位呢？", "document_key": "finance", "answerable": true, "category": "followup", "reference_answer": "机票标准舱位为经济舱。", "history": [{"role": "USER", "content": "我想了解出差乘机的规定。"}, {"role": "ASSISTANT", "content": "请查看报销制度中的机票规则。"}]}
+{"question": "那密钥能提交进去吗？", "document_key": "security", "answerable": true, "category": "followup", "reference_answer": "密钥不得提交 Git。", "history": [{"role": "USER", "content": "我们的版本管理使用 Git。"}, {"role": "ASSISTANT", "content": "可以在本地 .env 保存敏感配置。"}]}
