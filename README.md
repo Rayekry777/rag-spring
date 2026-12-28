@@ -18,7 +18,7 @@
 | --- | --- |
 | [![引用原文对话框显示立项书 v2、第 3 页和项目归属章节](docs/screenshots/source.png)](docs/screenshots/source.png) | [![图谱检索沿北辰项目、技术中心、林青展开两跳](docs/screenshots/graph.png)](docs/screenshots/graph.png) |
 
-## 后端设计亮点
+## 后端解决方案
 
 ### 文档更新期间，读者能查到哪个版本？
 
